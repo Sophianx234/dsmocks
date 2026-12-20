@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { DM_Sans, IBM_Plex_Mono, Instrument_Serif } from "next/font/google";
-import { Navbar } from "@/components/navbar";
 import "./globals.css";
 
 const instrumentSerif = Instrument_Serif({
@@ -26,14 +25,17 @@ export const metadata: Metadata = {
   description: "Authentic smocks & modern apparel storefront",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <html
       lang="en"
       className={`${instrumentSerif.variable} ${dmSans.variable} ${ibmPlexMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col bg-background font-sans text-foreground">
-        <Navbar />
         {children}
       </body>
     </html>

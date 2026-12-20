@@ -122,7 +122,7 @@ export function Navbar() {
           {/* Right: Account & Bag */}
           <div className="flex items-center gap-5 sm:gap-7 lg:gap-8">
             <Link
-              href="#account"
+              href="/login"
               className="group inline-flex items-center gap-2.5 text-[13.5px] font-semibold text-muted-foreground transition-colors hover:text-primary"
             >
               <MdPerson className="size-[20px] text-icon-muted transition-colors group-hover:text-primary" />
@@ -130,7 +130,7 @@ export function Navbar() {
             </Link>
 
             <Link
-              href="#bag"
+              href="/cart"
               className="group inline-flex items-center gap-2.5 text-[13.5px] font-semibold text-muted-foreground transition-colors hover:text-primary"
             >
               <MdShoppingCart className="size-[20px] text-icon-muted transition-colors group-hover:text-primary" />
@@ -226,7 +226,7 @@ export function Navbar() {
 
             <div className="flex items-center justify-between border-t border-background pt-5">
               <Link
-                href="#account"
+                href="/login"
                 onClick={() => setIsDrawerOpen(false)}
                 className="inline-flex items-center gap-2 text-[13px] font-semibold text-muted-foreground transition-colors hover:text-primary"
               >
@@ -234,7 +234,7 @@ export function Navbar() {
                 Account
               </Link>
               <Link
-                href="#bag"
+                href="/cart"
                 onClick={() => setIsDrawerOpen(false)}
                 className="inline-flex items-center gap-2 text-[13px] font-semibold text-muted-foreground transition-colors hover:text-primary"
               >

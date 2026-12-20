@@ -10,7 +10,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { MdArrowBack, MdArrowForward } from "react-icons/md";
+import { MdArrowBackIos, MdArrowForwardIos } from "react-icons/md";
 
 interface HeroSlide {
   id: string;
@@ -258,8 +258,9 @@ export function HeroSection() {
       }}
       className="w-full pt-1 pb-8 sm:pt-2 sm:pb-10"
     >
-      {/* Relative rounded card viewport — well below viewport height & inset from screen edges */}
-      <div className="relative h-[360px] w-full overflow-hidden rounded-[24px] shadow-[0_22px_50px_-20px_rgba(15,23,42,0.22)] ring-1 ring-black/[0.05] select-none sm:h-[385px] sm:rounded-[28px] md:h-[405px] lg:h-[430px]">
+      {/* Outer relative wrapper so edge arrows can sit outside the overflow-hidden hero card */}
+      <div className="relative w-full">
+        <div className="relative h-[360px] w-full overflow-hidden rounded-[24px] shadow-[0_22px_50px_-20px_rgba(15,23,42,0.22)] ring-1 ring-black/[0.05] select-none sm:h-[385px] sm:rounded-[28px] md:h-[405px] lg:h-[430px]">
         <AnimatePresence initial={false} custom={direction}>
           <motion.div
             key={page}
@@ -325,7 +326,7 @@ export function HeroSection() {
             />
 
             {/* Editorial Left Content Column */}
-            <div className="relative z-10 flex h-full w-full flex-col justify-between p-6 sm:max-w-[54%] sm:p-8 md:max-w-[52%] md:p-10 lg:max-w-[540px] lg:px-12 lg:py-9">
+            <div className="relative z-10 flex h-full w-full flex-col justify-between py-6 pr-6 pl-9 sm:max-w-[56%] sm:py-8 sm:pr-8 sm:pl-11 md:max-w-[54%] md:py-10 md:pr-10 md:pl-12 lg:max-w-[560px] lg:py-9 lg:pr-12 lg:pl-14">
               
 
               {/* Center Display Headline, Copy & CTA */}
@@ -434,68 +435,40 @@ export function HeroSection() {
           </motion.div>
         </AnimatePresence>
 
-        {/* Bottom-Right Controls: Previous + "Next Item" Preview Button */}
-        <div className="absolute right-4 bottom-4 z-20 flex items-center gap-2 sm:right-7 sm:bottom-6">
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.94 }}
-            onClick={() => paginate(-1)}
-            aria-label="Previous item"
-            className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md ring-1 ring-white/20 transition-colors hover:bg-black/55 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:size-11"
+          {/* Hidden preload of next full-size slide image for zero-flash swiping */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none invisible absolute size-0 overflow-hidden"
           >
-            <MdArrowBack className="size-[18px]" />
-          </motion.button>
-
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.97 }}
-            onClick={() => paginate(1)}
-            aria-label={`Show next item: ${nextSlide.shortTitle}`}
-            className="group inline-flex h-10 cursor-pointer items-center gap-2.5 rounded-full bg-black/40 py-1 pr-1.5 pl-2.5 text-left text-white backdrop-blur-md ring-1 ring-white/20 transition-colors hover:bg-black/60 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:h-12 sm:gap-3 sm:py-1.5 sm:pr-2 sm:pl-2"
-          >
-            {/* Next slide mini thumbnail preview */}
-            <span className="relative hidden size-8 shrink-0 overflow-hidden rounded-full ring-1 ring-white/25 sm:block">
-              <Image
-                src={nextSlide.image}
-                alt=""
-                width={160}
-                height={90}
-                loading="eager"
-                className="h-full w-full object-cover object-[76%_20%]"
-              />
-            </span>
-
-            <span className="flex flex-col leading-tight">
-              <span className="font-mono text-[9.5px] font-medium tracking-[0.16em] text-white/70 uppercase">
-                Next &bull; {nextSlide.code}
-              </span>
-              <span className="max-w-[108px] truncate text-[12px] font-semibold text-white sm:max-w-[128px]">
-                {nextSlide.shortTitle}
-              </span>
-            </span>
-
-            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-transform duration-200 group-hover:translate-x-0.5 sm:size-8">
-              <MdArrowForward className="size-4" />
-            </span>
-          </motion.button>
+            <Image
+              src={nextSlide.image}
+              alt=""
+              width={2720}
+              height={1530}
+              loading="eager"
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 78vw, 920px"
+            />
+          </div>
         </div>
 
-        {/* Hidden preload of next full-size slide image for zero-flash swiping */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none invisible absolute size-0 overflow-hidden"
+        {/* White Navigation Arrows — positioned slightly outside the hero container */}
+        <button
+          type="button"
+          onClick={() => paginate(-1)}
+          aria-label="Previous slide"
+          className="absolute top-1/2 -left-4 z-20 inline-flex size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white text-foreground shadow-[0_6px_20px_rgba(15,23,42,0.12)] ring-1 ring-black/[0.06] transition-[scale,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:-left-5 sm:size-11 lg:-left-6 lg:size-12 [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_8px_24px_rgba(6,86,190,0.16)]"
         >
-          <Image
-            src={nextSlide.image}
-            alt=""
-            width={2720}
-            height={1530}
-            loading="eager"
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 78vw, 920px"
-          />
-        </div>
+          <MdArrowBackIos className="size-[17px] translate-x-[3px] sm:size-[18px]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => paginate(1)}
+          aria-label={`Next slide: ${nextSlide.shortTitle}`}
+          className="absolute top-1/2 -right-4 z-20 inline-flex size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white text-foreground shadow-[0_6px_20px_rgba(15,23,42,0.12)] ring-1 ring-black/[0.06] transition-[scale,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-95 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:-right-5 sm:size-11 lg:-right-6 lg:size-12 [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_8px_24px_rgba(6,86,190,0.16)]"
+        >
+          <MdArrowForwardIos className="size-[17px] translate-x-[1px] sm:size-[18px]" />
+        </button>
       </div>
     </section>
   );
