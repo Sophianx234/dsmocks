@@ -1,3 +1,4 @@
+import { withMaptilerWorker } from "@maptiler/sdk/next";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
@@ -17,4 +18,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withMaptilerWorker(nextConfig);
