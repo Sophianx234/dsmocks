@@ -6,11 +6,19 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "vite build",
+    "start:vinext": "vite preview",
+    "deploy:vinext": "vinext-cloudflare deploy",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate:local": "cf d1 migrations apply dsmocks-db --local",
+    "db:migrate:remote": "cf d1 migrations apply dsmocks-db"
   },
   "dependencies": {
     "@maptiler/geocoding-control": "^4.1.0",
     "@maptiler/sdk": "^5.0.0",
+    "@react-email/components": "^1.0.12",
     "@tanstack/react-table": "^9.3.1",
     "@tiptap/extension-color": "^3.35.3",
     "@tiptap/extension-font-family": "^3.35.3",
@@ -23,22 +31,36 @@
     "@tiptap/pm": "^3.35.3",
     "@tiptap/react": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
+    "@vinext/cloudflare": "^1.5.1",
+    "drizzle-orm": "^0.45.4",
     "framer-motion": "^15.0.3",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-icons": "^5.7.0",
-    "recharts": "^3.11.3"
+    "react-server-dom-webpack": "^19.3.1",
+    "recharts": "^3.11.3",
+    "resend": "^6.51.2",
+    "vinext": "^1.4.9"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.0",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "cf": "^1.2.0",
+    "drizzle-kit": "^0.31.11",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vite": "^8.4.4"
   },
-  "packageManager": "pnpm@11.15.0"
+  "packageManager": "pnpm@11.15.0",
+  "type": "module"
 }

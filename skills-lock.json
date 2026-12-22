@@ -112,6 +112,13 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
+    "migrate-to-vinext": {
+      "commit": "4ce8ee4949703e3e09258ee56865e00496a51314",
+      "computedHash": "d887903821250e4bde1d4aca869c9c549fa9148384997e3f2f831be1a14c5eb5",
+      "skillPath": ".agents/skills/migrate-to-vinext/SKILL.md",
+      "source": "cloudflare/vinext",
+      "sourceType": "github"
+    },
     "mobile-native": {
       "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       "computedHash": "5a0abd703e9dbe3fa2da28e839097454bafeaac60a6d804be372af5c92f72768",

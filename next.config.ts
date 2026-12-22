@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  allowedDevOrigins: [
+    "crawlers-ladder-flagman.ngrok-free.dev",
+    "*.ngrok-free.dev",
+  ],
   experimental: {
     agentFeedback: true,
   },
