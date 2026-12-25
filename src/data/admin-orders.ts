@@ -1,6 +1,9 @@
 import { CATALOG_PRODUCTS, type StandardSize } from "@/data/products";
 
 export type AdminOrderFulfillmentStatus =
+  | "Order Placed"
+  | "Picked"
+  | "Packed"
   | "Delivered"
   | "Shipped"
   | "Processing"
@@ -126,6 +129,9 @@ export interface AdminOrderRecord {
   total: number;
   shippingFee: number;
   paymentMethod: OrderPaymentMethod;
+  paystackReference?: string;
+  paymentStatus?: string;
+  paidAt?: string;
   status: AdminOrderFulfillmentStatus;
   deliveryPin: OrderDeliveryPin;
   items: readonly OrderLineItem[];
@@ -397,3 +403,62 @@ function buildInitialOrders(): AdminOrderRecord[] {
 
 export const INITIAL_ADMIN_ORDERS: readonly AdminOrderRecord[] =
   buildInitialOrders();
+
+const VERIFIED_ORDERS_STORAGE_KEY = "dsmocks_verified_paystack_orders_v1";
+const EMPTY_VERIFIED_ORDERS: readonly AdminOrderRecord[] = [];
+let cachedOrdersJson: string | null = null;
+let cachedVerifiedOrders: readonly AdminOrderRecord[] = EMPTY_VERIFIED_ORDERS;
+const orderListeners = new Set<() => void>();
+
+export function subscribeVerifiedAdminOrders(onStoreChange: () => void) {
+  orderListeners.add(onStoreChange);
+  return () => {
+    orderListeners.delete(onStoreChange);
+  };
+}
+
+export function getVerifiedAdminOrdersServerSnapshot(): readonly AdminOrderRecord[] {
+  return EMPTY_VERIFIED_ORDERS;
+}
+
+export function loadVerifiedAdminOrders(): readonly AdminOrderRecord[] {
+  if (typeof window === "undefined") return EMPTY_VERIFIED_ORDERS;
+  try {
+    const raw = window.localStorage.getItem(VERIFIED_ORDERS_STORAGE_KEY);
+    if (raw === cachedOrdersJson) return cachedVerifiedOrders;
+    cachedOrdersJson = raw;
+    if (!raw) {
+      cachedVerifiedOrders = EMPTY_VERIFIED_ORDERS;
+      return cachedVerifiedOrders;
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    cachedVerifiedOrders = Array.isArray(parsed)
+      ? (parsed as AdminOrderRecord[])
+      : EMPTY_VERIFIED_ORDERS;
+    return cachedVerifiedOrders;
+  } catch {
+    return EMPTY_VERIFIED_ORDERS;
+  }
+}
+
+export function upsertVerifiedAdminOrder(order: AdminOrderRecord): void {
+  if (typeof window === "undefined") return;
+  try {
+    const existing = [...loadVerifiedAdminOrders()];
+    const idx = existing.findIndex(
+      (item) => item.uid === order.uid || item.orderId === order.orderId,
+    );
+    if (idx >= 0) {
+      existing[idx] = order;
+    } else {
+      existing.unshift(order);
+    }
+    const nextRaw = JSON.stringify(existing);
+    window.localStorage.setItem(VERIFIED_ORDERS_STORAGE_KEY, nextRaw);
+    cachedOrdersJson = nextRaw;
+    cachedVerifiedOrders = existing;
+    orderListeners.forEach((fn) => fn());
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}

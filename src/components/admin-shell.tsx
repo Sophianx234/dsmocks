@@ -3,7 +3,14 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   MdArrowDropUp,
   MdClose,
@@ -23,7 +30,13 @@ import {
   MdOutlineShoppingBag,
   MdOutlineShoppingCart,
 } from "react-icons/md";
-import { DATE_RANGE_PRESETS } from "@/data/admin-dashboard";
+import { AdminCommandSearch } from "@/components/admin-command-search";
+import { setCartSyncUser } from "@/data/cart-store";
+import {
+  getVerifiedAdminOrdersServerSnapshot,
+  loadVerifiedAdminOrders,
+  subscribeVerifiedAdminOrders,
+} from "@/data/admin-orders";
 
 const SidebarSparklineChart = dynamic(
   () =>
@@ -35,6 +48,62 @@ const SidebarSparklineChart = dynamic(
     loading: () => <div className="h-12 w-full" />,
   },
 );
+
+export const ADMIN_DATE_RANGES = [
+  { id: "all", label: "All Time" },
+  { id: "today", label: "Today" },
+  { id: "7d", label: "Last 7 Days" },
+  { id: "30d", label: "Last 30 Days" },
+  { id: "month", label: "This Month" },
+] as const;
+
+export function matchesAdminDateRange(
+  dateInput: string | undefined | null,
+  presetIndex: number,
+): boolean {
+  if (presetIndex <= 0) return true; // All Time
+  if (!dateInput) return true;
+  const dt = new Date(dateInput);
+  if (Number.isNaN(dt.getTime())) return true;
+
+  const now = new Date();
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  );
+
+  if (presetIndex === 1) {
+    // Today
+    return dt >= startOfToday;
+  }
+  if (presetIndex === 2) {
+    // Last 7 Days
+    const cutoff = new Date(startOfToday);
+    cutoff.setDate(cutoff.getDate() - 6);
+    return dt >= cutoff;
+  }
+  if (presetIndex === 3) {
+    // Last 30 Days
+    const cutoff = new Date(startOfToday);
+    cutoff.setDate(cutoff.getDate() - 29);
+    return dt >= cutoff;
+  }
+  if (presetIndex === 4) {
+    // This Month
+    return (
+      dt.getFullYear() === now.getFullYear() && dt.getMonth() === now.getMonth()
+    );
+  }
+  return true;
+}
+
+const DATE_PICKER_SECTIONS = new Set<AdminSection>([
+  "Overview",
+  "Orders",
+  "Products",
+  "Customers",
+]);
 
 export type AdminSection =
   | "Overview"
@@ -64,7 +133,6 @@ const SIDEBAR_ITEMS: readonly {
   {
     name: "Orders",
     href: "/admin/orders",
-    badge: "24",
     ActiveIcon: MdOutlineShoppingCart,
     IdleIcon: MdOutlineShoppingCart,
   },
@@ -86,7 +154,7 @@ const SIDEBAR_ITEMS: readonly {
     ActiveIcon: MdOutlineLocalShipping,
     IdleIcon: MdOutlineLocalShipping,
   },
-  {
+  /* {
     name: "Analytics",
     ActiveIcon: MdOutlineBarChart,
     IdleIcon: MdOutlineBarChart,
@@ -105,7 +173,7 @@ const SIDEBAR_ITEMS: readonly {
     name: "Reports",
     ActiveIcon: MdOutlineDescription,
     IdleIcon: MdOutlineDescription,
-  },
+  }, */
   {
     name: "Settings",
     href: "/admin/settings",
@@ -132,11 +200,125 @@ export function AdminShell({
   const [internalPresetIndex, setInternalPresetIndex] = useState(0);
   const presetIndex = controlledPresetIndex ?? internalPresetIndex;
 
+  const router = useRouter();
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [openPopover, setOpenPopover] = useState<
     "date" | "notifications" | "profile" | null
   >(null);
   const [unreadNotifications, setUnreadNotifications] = useState(true);
+  const verifiedLocalOrders = useSyncExternalStore(
+    subscribeVerifiedAdminOrders,
+    loadVerifiedAdminOrders,
+    getVerifiedAdminOrdersServerSnapshot,
+  );
+  const [serverOrderAlerts, setServerOrderAlerts] = useState<
+    Array<{ orderNumber: string; customerName: string; total: number }>
+  >([]);
+  const [adminUser, setAdminUser] = useState<{
+    fullName: string;
+    email: string;
+    role: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            authenticated?: boolean;
+            user?: { fullName: string; email: string; role: string };
+          } | null,
+        ) => {
+          if (!cancelled && payload?.authenticated && payload.user) {
+            setAdminUser(payload.user);
+          }
+        },
+      )
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/orders")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            available?: boolean;
+            orders?: Array<{
+              orderNumber: string;
+              customerName: string;
+              total: number;
+              paymentStatus: string;
+            }>;
+          } | null,
+        ) => {
+          if (
+            cancelled ||
+            !payload?.available ||
+            !Array.isArray(payload.orders)
+          ) {
+            return;
+          }
+          setServerOrderAlerts(
+            payload.orders
+              .filter((o) => o.paymentStatus === "Paid")
+              .map((o) => ({
+                orderNumber: o.orderNumber.startsWith("#")
+                  ? o.orderNumber
+                  : `#${o.orderNumber}`,
+                customerName: o.customerName,
+                total: Number(o.total),
+              })),
+          );
+        },
+      )
+      .catch(() => {
+        // Ignore fetch errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const mergedLiveAlerts = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{
+      orderNumber: string;
+      customerName: string;
+      total: number;
+    }> = [];
+    for (const srv of serverOrderAlerts) {
+      const k = srv.orderNumber.toUpperCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        list.push(srv);
+      }
+    }
+    for (const loc of verifiedLocalOrders) {
+      const k = loc.orderId.toUpperCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        list.push({
+          orderNumber: loc.orderId,
+          customerName: loc.buyer,
+          total: loc.total,
+        });
+      }
+    }
+    return list;
+  }, [serverOrderAlerts, verifiedLocalOrders]);
+
+  const shellAddedRevenue = useMemo(
+    () => mergedLiveAlerts.reduce((sum, a) => sum + a.total, 0),
+    [mergedLiveAlerts],
+  );
 
   const shellRef = useRef<HTMLDivElement>(null);
 
@@ -164,7 +346,9 @@ export function AdminShell({
     };
   }, [openPopover]);
 
-  const activePreset = DATE_RANGE_PRESETS[presetIndex];
+  const activeDateRange =
+    ADMIN_DATE_RANGES[presetIndex] ?? ADMIN_DATE_RANGES[0];
+  const showDatePicker = DATE_PICKER_SECTIONS.has(activeSection);
 
   const handlePresetSelect = (idx: number) => {
     if (onPresetChange) {
@@ -175,11 +359,27 @@ export function AdminShell({
     setOpenPopover(null);
   };
 
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Ignore network issues and clear local state
+    } finally {
+      setCartSyncUser(null);
+      setAdminUser(null);
+      setOpenPopover(null);
+      setIsSigningOut(false);
+      router.push("/login");
+      router.refresh();
+    }
+  };
+
   const renderSidebarInner = () => (
     <div className="flex h-full flex-col justify-between bg-surface">
       <div>
         {/* Brand Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-4">
+        <div className="flex items-center justify-between border-b border-[#e6eaf0] px-5 pt-5 pb-4">
           <Link
             href="/"
             aria-label="D smocks storefront"
@@ -244,6 +444,17 @@ export function AdminShell({
                     {badge}
                   </span>
                 )}
+                {name === "Orders" && mergedLiveAlerts.length > 0 && (
+                  <span
+                    className={`inline-flex h-5 min-w-6 items-center justify-center rounded-[3px] px-1.5 font-mono text-[11px] font-semibold tabular-nums ${
+                      isActive
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-[#eef1f6] text-[#3d4750]"
+                    }`}
+                  >
+                    {mergedLiveAlerts.length}
+                  </span>
+                )}
               </>
             );
 
@@ -303,15 +514,22 @@ export function AdminShell({
           <p className="text-[12px] font-semibold text-[#181d25]">
             Total Revenue
           </p>
-          <p className="text-[11px] text-muted-foreground">This Month</p>
+          <p className="text-[11px] text-muted-foreground">Orders</p>
 
           <p className="mt-1.5 font-mono text-[19px] leading-tight font-bold tracking-[-0.02em] text-[#141820] tabular-nums">
-            {activePreset.revenue}
+            £
+            {shellAddedRevenue.toLocaleString("en-GB", {
+              minimumFractionDigits: shellAddedRevenue > 0 ? 2 : 0,
+              maximumFractionDigits: 2,
+            })}
           </p>
 
           <div className="mt-0.5 inline-flex items-center font-mono text-[11px] font-semibold text-[#188656]">
             <MdArrowDropUp className="-ml-1 size-4.5" />
-            <span>{activePreset.revenueDelta}</span>
+            <span>
+              {mergedLiveAlerts.length}{" "}
+              {mergedLiveAlerts.length === 1 ? "order" : "orders"}
+            </span>
           </div>
 
           <div className="mt-1.5">
@@ -331,22 +549,26 @@ export function AdminShell({
             className="flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[4px] border border-[#e6eaf0] bg-surface p-2.5 text-left transition-colors duration-150 hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
           >
             <span className="flex min-w-0 items-center gap-2.5">
-              <span className="relative size-9 shrink-0 overflow-hidden rounded-[3px] bg-[#eeeeef]">
-                <Image
-                  src="/imgs/products/p-2.jpg"
-                  alt="Olivia Mensah"
-                  width={80}
-                  height={80}
-                  sizes="36px"
-                  className="h-full w-full object-cover object-[50%_15%]"
-                />
+              <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-[3px] bg-primary/10 font-mono text-[12px] font-bold text-primary ring-1 ring-primary/20">
+                {(adminUser?.fullName || "Admin")
+                  .trim()
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((p) => p[0])
+                  .join("")
+                  .toUpperCase()}
               </span>
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-[12.5px] font-semibold text-[#141820]">
-                  Olivia Mensah
+                  {adminUser?.fullName || "Admin User"}
                 </span>
-                <span className="truncate text-[11px] text-muted-foreground">
-                  Store Admin
+                <span className="truncate text-[11px] text-muted-foreground capitalize">
+                  {adminUser?.role
+                    ? adminUser.role === "admin"
+                      ? "Store Admin"
+                      : adminUser.role.replace(/_/g, " ")
+                    : "Admin"}
                 </span>
               </span>
             </span>
@@ -377,13 +599,15 @@ export function AdminShell({
               >
                 Browse Catalog
               </Link>
-              <Link
-                href="/login"
+              <button
+                type="button"
                 role="menuitem"
-                className="mt-0.5 block border-t border-[#eff2f6] px-2.5 pt-2 pb-1.5 text-[12.5px] font-medium text-[#d9383a] transition-opacity hover:opacity-80"
+                disabled={isSigningOut}
+                onClick={() => void handleSignOut()}
+                className="mt-0.5 block w-full cursor-pointer border-t border-[#eff2f6] px-2.5 pt-2 pb-1.5 text-left text-[12.5px] font-medium text-[#d9383a] transition-opacity hover:opacity-80 disabled:opacity-50"
               >
-                Sign out
-              </Link>
+                {isSigningOut ? "Signing out..." : "Sign out"}
+              </button>
             </div>
           )}
         </div>
@@ -398,7 +622,7 @@ export function AdminShell({
     >
       {/* Desktop Left Sidebar */}
       <aside className="hidden w-[252px] shrink-0 border-r border-[#e5e9f0] bg-surface lg:block">
-        <div className="sticky top-0 h-dvh overflow-y-auto">
+        <div className="sticky top-0 h-dvh overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {renderSidebarInner()}
         </div>
       </aside>
@@ -440,54 +664,57 @@ export function AdminShell({
             </h1>
           </div>
 
-          {/* Right Header Controls: Date Range + Bell + Avatar */}
+          {/* Right Header Controls: Cmd+K Search + Date Range + Bell + Avatar */}
           <div className="flex items-center gap-3 sm:gap-4">
-            {/* Date Range Selector */}
-            <div data-shell-popover className="relative">
-              <button
-                type="button"
-                aria-haspopup="listbox"
-                aria-expanded={openPopover === "date"}
-                onClick={() =>
-                  setOpenPopover((prev) => (prev === "date" ? null : "date"))
-                }
-                className="inline-flex h-9 cursor-pointer items-center gap-2.5 rounded-[4px] border border-[#dfe4ed] bg-surface px-3 text-[12.5px] font-medium text-[#2b313b] transition-colors duration-150 hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:px-3.5"
-              >
-                <span className="max-w-[140px] truncate sm:max-w-none">
-                  {activePreset.label}
-                </span>
-                <MdOutlineCalendarToday className="size-4 shrink-0 text-[#7a8394]" />
-              </button>
-
-              {openPopover === "date" && (
-                <ul
-                  role="listbox"
-                  aria-label="Select reporting date range"
-                  className="absolute top-full right-0 z-40 mt-1.5 min-w-[210px] origin-top-right rounded-[4px] border border-[#e3e7ef] bg-surface p-1.5 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.16)]"
+            <AdminCommandSearch />
+            {/* Date Range Selector (hidden on Delivery & Settings) */}
+            {showDatePicker && (
+              <div data-shell-popover className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={openPopover === "date"}
+                  onClick={() =>
+                    setOpenPopover((prev) => (prev === "date" ? null : "date"))
+                  }
+                  className="inline-flex h-9 cursor-pointer items-center gap-2.5 rounded-[4px] border border-[#dfe4ed] bg-surface px-3 text-[12.5px] font-medium text-[#2b313b] transition-colors duration-150 hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:px-3.5"
                 >
-                  {DATE_RANGE_PRESETS.map((preset, idx) => {
-                    const isSelected = idx === presetIndex;
-                    return (
-                      <li key={preset.id}>
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          onClick={() => handlePresetSelect(idx)}
-                          className={`flex w-full cursor-pointer items-center justify-between rounded-[3px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
-                            isSelected
-                              ? "bg-primary/8 font-semibold text-primary"
-                              : "text-foreground hover:bg-background"
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+                  <span className="max-w-[140px] truncate sm:max-w-none">
+                    {activeDateRange.label}
+                  </span>
+                  <MdOutlineCalendarToday className="size-4 shrink-0 text-[#7a8394]" />
+                </button>
+
+                {openPopover === "date" && (
+                  <ul
+                    role="listbox"
+                    aria-label="Select reporting date range"
+                    className="absolute top-full right-0 z-40 mt-1.5 min-w-[180px] origin-top-right rounded-[4px] border border-[#e3e7ef] bg-surface p-1.5 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.16)]"
+                  >
+                    {ADMIN_DATE_RANGES.map((preset, idx) => {
+                      const isSelected = idx === presetIndex;
+                      return (
+                        <li key={preset.id}>
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => handlePresetSelect(idx)}
+                            className={`flex w-full cursor-pointer items-center justify-between rounded-[3px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
+                              isSelected
+                                ? "bg-primary/8 font-semibold text-primary"
+                                : "text-foreground hover:bg-background"
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
 
             {/* Notification Bell */}
             <div data-shell-popover className="relative">
@@ -512,9 +739,20 @@ export function AdminShell({
               {openPopover === "notifications" && (
                 <div className="absolute top-full right-0 z-40 mt-1.5 w-76 origin-top-right rounded-[4px] border border-[#e3e7ef] bg-surface p-3.5 shadow-[0_14px_32px_-8px_rgba(15,23,42,0.16)]">
                   <p className="text-[12.5px] font-semibold text-[#141820]">
-                    Atelier Alerts
+                     Alerts
                   </p>
                   <ul className="mt-2.5 divide-y divide-[#eff2f6] text-[12px]">
+                    {mergedLiveAlerts.slice(0, 3).map((alert) => (
+                      <li key={alert.orderNumber} className="py-2">
+                        <p className="font-medium text-[#15803d]">
+                          Paid order {alert.orderNumber} (£
+                          {alert.total.toFixed(2)})
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {alert.customerName} &middot; Paystack Verified
+                        </p>
+                      </li>
+                    ))}
                     <li className="py-2">
                       <p className="font-medium text-[#181d25]">
                         New order #ORD-1045 (£129.99)

@@ -484,7 +484,7 @@ export default function DescriptionRichEditor({
                   editor
                     .chain()
                     .focus()
-                    .setFontFamily("var(--font-instrument-serif), serif")
+                    .setFontFamily("var(--font-plus-jakarta-sans), sans-serif")
                     .run();
                 } else if (val === "mono") {
                   editor

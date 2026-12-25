@@ -47,9 +47,7 @@ import {
 import { AdminShell } from "@/components/admin-shell";
 import {
   getCustomAdminProductsServerSnapshot,
-  INITIAL_ADMIN_PRODUCTS,
   loadCustomAdminProducts,
-  PRODUCTS_KPI_BY_PERIOD,
   subscribeCustomAdminProducts,
   type AdminProductRow,
   type AdminProductStatus,
@@ -61,19 +59,7 @@ import {
   type ProductCategory,
   type StandardSize,
 } from "@/data/products";
-
-const STUDIO_IMAGE_OPTIONS = [
-  { label: "Midnight Batakari", src: "/imgs/products/p-3.jpg" },
-  { label: "Ochre Loom Jacket", src: "/imgs/products/p-6.jpg" },
-  { label: "Indigo Jumpsuit", src: "/imgs/products/p-10.jpg" },
-  { label: "Block Loafer", src: "/imgs/products/p-9.jpg" },
-  { label: "Ecru Smock", src: "/imgs/products/p-2.jpg" },
-  { label: "Fugu Tee", src: "/imgs/products/p-14.jpg" },
-  { label: "Cobalt Blouse", src: "/imgs/products/p-7.jpg" },
-  { label: "Handloom Tote", src: "/imgs/products/p-5.jpg" },
-  { label: "Ochre Playsuit", src: "/imgs/products/p-1.jpg" },
-  { label: "Indigo Kufi Cap", src: "/imgs/products/p-11.jpg" },
-] as const;
+import { ensureUniqueProductSlug, generateProductSlug } from "@/lib/slug";
 
 const PAGE_SIZE_OPTIONS = [6, 10, 15, 20] as const;
 const REPORT_PERIODS: readonly ProductsReportPeriod[] = [
@@ -147,47 +133,179 @@ function buildPaginationItems(
   ];
 }
 
-interface ProductFormState {
-  name: string;
-  category: ProductCategory;
-  price: string;
-  stock: string;
-  status: AdminProductStatus;
-  sizes: StandardSize[];
-  image: string;
-}
-
-const DEFAULT_FORM_STATE: ProductFormState = {
-  name: "",
-  category: "Men's Smocks",
-  price: "78.00",
-  stock: "24",
-  status: "Active",
-  sizes: ["M", "L", "XL"],
-  image: "/imgs/products/p-3.jpg",
-};
-
 export function AdminProductsView() {
   const persistedCustomProducts = useSyncExternalStore(
     subscribeCustomAdminProducts,
     loadCustomAdminProducts,
     getCustomAdminProductsServerSnapshot,
   );
-  const [baseProducts, setProducts] = useState<AdminProductRow[]>(() => [
-    ...INITIAL_ADMIN_PRODUCTS,
-  ]);
+  const [baseProducts, setProducts] = useState<AdminProductRow[]>([]);
+  const [d1Products, setD1Products] = useState<AdminProductRow[]>([]);
   const [removedCustomUids, setRemovedCustomUids] = useState<string[]>([]);
+  const [liveRevenue, setLiveRevenue] = useState(0);
+  const [liveTransactions, setLiveTransactions] = useState(0);
+  const [liveCustomers, setLiveCustomers] = useState(0);
+  const [pendingProductConfirm, setPendingProductConfirm] = useState<
+    | {
+        kind: "status";
+        product: AdminProductRow;
+        nextStatus: "Active" | "Non Active";
+      }
+    | { kind: "delete"; product: AdminProductRow }
+    | null
+  >(null);
+  const [isProductConfirmBusy, setIsProductConfirmBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      fetch("/api/orders", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      fetch("/api/customers", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ]).then(([ordPayload, custPayload]) => {
+      if (cancelled) return;
+      const ordData = ordPayload as {
+        orders?: Array<{
+          total?: number;
+          paymentStatus?: string;
+          customerEmail?: string;
+        }>;
+      } | null;
+      const paidOrders = Array.isArray(ordData?.orders)
+        ? ordData.orders.filter((o) => o.paymentStatus === "Paid")
+        : [];
+      setLiveTransactions(paidOrders.length);
+      setLiveRevenue(
+        paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0),
+      );
+
+      const custData = custPayload as {
+        customers?: Array<{ email?: string }>;
+      } | null;
+      const emails = new Set<string>();
+      for (const c of custData?.customers ?? []) {
+        if (c.email) emails.add(c.email.trim().toLowerCase());
+      }
+      for (const o of paidOrders) {
+        if (o.customerEmail) emails.add(o.customerEmail.trim().toLowerCase());
+      }
+      setLiveCustomers(emails.size);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/products")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            available?: boolean;
+            products?: Array<{
+              id: string;
+              slug: string;
+              sku: string;
+              title: string;
+              category: string;
+              price: number;
+              stock: number;
+              sizesJson: string;
+              status: string;
+              primaryImageUrl: string;
+              updatedAt: string;
+            }>;
+          } | null,
+        ) => {
+          if (cancelled || !payload?.available || !Array.isArray(payload.products)) {
+            return;
+          }
+          const mapped: AdminProductRow[] = payload.products.map((row) => {
+            let parsedSizes: StandardSize[] = ["M", "L", "XL"];
+            try {
+              const rawSizes = JSON.parse(row.sizesJson) as unknown;
+              if (Array.isArray(rawSizes) && rawSizes.length > 0) {
+                const filtered = (rawSizes as string[]).filter(
+                  (s): s is StandardSize =>
+                    STANDARD_SIZES.includes(s as StandardSize),
+                );
+                if (filtered.length > 0) parsedSizes = filtered;
+              }
+            } catch {
+              // Keep default standard sizes
+            }
+            const cleanTitle = row.title || "Handwoven Smock";
+            const slug = row.slug || generateProductSlug(cleanTitle);
+            return {
+              uid: row.id,
+              productId: row.sku,
+              slug,
+              storefrontId: slug,
+              name: cleanTitle,
+              category: (PRODUCT_CATEGORIES.includes(
+                row.category as ProductCategory,
+              )
+                ? row.category
+                : "Men's Smocks") as ProductCategory,
+              price: Number(row.price),
+              stock: row.stock,
+              sizes: parsedSizes,
+              status:
+                row.status === "Non Active" ? "Non Active" : "Active",
+              image: row.primaryImageUrl,
+              updatedAt: row.updatedAt,
+            };
+          });
+          setD1Products(mapped);
+        },
+      )
+      .catch(() => {
+        // Ignore when running outside workerd
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const products = useMemo(() => {
+    const activeD1 = d1Products.filter(
+      (item) => !removedCustomUids.includes(item.uid),
+    );
     const activeCustom = persistedCustomProducts.filter(
       (item) => !removedCustomUids.includes(item.uid),
     );
+
+    // Map overrides by uid so edited catalog products update cleanly in-place
+    const overrideByUid = new Map<string, AdminProductRow>();
+    for (const customRow of activeCustom) {
+      overrideByUid.set(customRow.uid, customRow);
+    }
+    for (const d1Row of activeD1) {
+      overrideByUid.set(d1Row.uid, d1Row);
+    }
+
     const baseUids = new Set(baseProducts.map((item) => item.uid));
-    return [
-      ...activeCustom.filter((item) => !baseUids.has(item.uid)),
-      ...baseProducts,
-    ];
-  }, [persistedCustomProducts, removedCustomUids, baseProducts]);
+    const updatedBase = baseProducts.map(
+      (item) => overrideByUid.get(item.uid) ?? item,
+    );
+
+    // Prepend brand-new products (not overrides of baseProducts) without duplicates
+    const prependedNew: AdminProductRow[] = [];
+    const seenNewUids = new Set<string>();
+    for (const row of [...activeD1, ...activeCustom]) {
+      if (!baseUids.has(row.uid) && !seenNewUids.has(row.uid)) {
+        seenNewUids.add(row.uid);
+        prependedNew.push(row);
+      }
+    }
+
+    return [...prependedNew, ...updatedBase];
+  }, [d1Products, persistedCustomProducts, removedCustomUids, baseProducts]);
   const [period, setPeriod] = useState<ProductsReportPeriod>("Monthly");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | AdminProductStatus>(
@@ -212,19 +330,14 @@ export function AdminProductsView() {
     index: number;
   } | null>(null);
 
-  // Quick-inspect drawer/modal & Add/Edit modal
+  // Quick-inspect modal
   const [inspectedProduct, setInspectedProduct] =
     useState<AdminProductRow | null>(null);
-  const [modalMode, setModalMode] = useState<"add" | "edit" | null>(null);
-  const [editingUid, setEditingUid] = useState<string | null>(null);
-  const [formState, setFormState] =
-    useState<ProductFormState>(DEFAULT_FORM_STATE);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!openMenu && !inspectedProduct && !modalMode) return;
+    if (!openMenu && !inspectedProduct) return;
 
     const handlePointerDown = (event: MouseEvent) => {
       if (
@@ -238,9 +351,7 @@ export function AdminProductsView() {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (modalMode) {
-          setModalMode(null);
-        } else if (inspectedProduct) {
+        if (inspectedProduct) {
           setInspectedProduct(null);
         } else {
           setOpenMenu(null);
@@ -254,7 +365,7 @@ export function AdminProductsView() {
       document.removeEventListener("mousedown", handlePointerDown);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [openMenu, inspectedProduct, modalMode]);
+  }, [openMenu, inspectedProduct]);
 
   const filteredData = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -269,6 +380,7 @@ export function AdminProductsView() {
         query &&
         !item.name.toLowerCase().includes(query) &&
         !item.productId.toLowerCase().includes(query) &&
+        !item.slug.toLowerCase().includes(query) &&
         !item.category.toLowerCase().includes(query)
       ) {
         return false;
@@ -277,45 +389,108 @@ export function AdminProductsView() {
     });
   }, [products, searchQuery, statusFilter, categoryFilter]);
 
-  const openEditModal = useCallback((row: AdminProductRow) => {
-    setEditingUid(row.uid);
-    setFormState({
-      name: row.name,
-      category: row.category,
-      price: row.price.toFixed(2),
-      stock: String(row.stock),
-      status: row.status,
-      sizes: [...row.sizes],
-      image: row.image,
-    });
-    setFormError(null);
-    setModalMode("edit");
-    setOpenMenu(null);
-  }, []);
+  const requestToggleStatus = useCallback(
+    (uid: string) => {
+      const target = products.find((item) => item.uid === uid);
+      if (!target) return;
+      const nextStatus: "Active" | "Non Active" =
+        target.status === "Active" ? "Non Active" : "Active";
+      setOpenMenu(null);
+      setPendingProductConfirm({
+        kind: "status",
+        product: target,
+        nextStatus,
+      });
+    },
+    [products],
+  );
 
-  const handleToggleStatus = useCallback((uid: string) => {
-    setProducts((prev) =>
-      prev.map((item) =>
-        item.uid === uid
-          ? {
-              ...item,
-              status: item.status === "Active" ? "Non Active" : "Active",
-            }
-          : item,
-      ),
-    );
-    setOpenMenu(null);
-  }, []);
+  const requestDeleteProduct = useCallback(
+    (uid: string) => {
+      const target = products.find((item) => item.uid === uid);
+      if (!target) return;
+      setOpenMenu(null);
+      setPendingProductConfirm({ kind: "delete", product: target });
+    },
+    [products],
+  );
+
+  const handleConfirmProductAction = useCallback(async () => {
+    if (!pendingProductConfirm) return;
+    setIsProductConfirmBusy(true);
+
+    try {
+      if (pendingProductConfirm.kind === "status") {
+        const { product, nextStatus } = pendingProductConfirm;
+        setD1Products((prev) =>
+          prev.map((item) =>
+            item.uid === product.uid || item.slug === product.slug
+              ? { ...item, status: nextStatus }
+              : item,
+          ),
+        );
+        setProducts((prev) =>
+          prev.map((item) =>
+            item.uid === product.uid || item.slug === product.slug
+              ? { ...item, status: nextStatus }
+              : item,
+          ),
+        );
+        await fetch(
+          `/api/products/${encodeURIComponent(product.slug || product.uid)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: nextStatus }),
+          },
+        );
+      } else {
+        const { product } = pendingProductConfirm;
+        setD1Products((prev) =>
+          prev.filter(
+            (item) => item.uid !== product.uid && item.slug !== product.slug,
+          ),
+        );
+        setProducts((prev) =>
+          prev.filter(
+            (item) => item.uid !== product.uid && item.slug !== product.slug,
+          ),
+        );
+        if (persistedCustomProducts.some((c) => c.uid === product.uid)) {
+          setRemovedCustomUids((prev) => [...prev, product.uid]);
+        }
+        setInspectedProduct((prev) =>
+          prev?.uid === product.uid ? null : prev,
+        );
+        await fetch(
+          `/api/products/${encodeURIComponent(product.slug || product.uid)}`,
+          { method: "DELETE" },
+        );
+      }
+    } finally {
+      setIsProductConfirmBusy(false);
+      setPendingProductConfirm(null);
+    }
+  }, [pendingProductConfirm, persistedCustomProducts]);
+
+  const handleToggleStatus = requestToggleStatus;
+  const handleDeleteProduct = requestDeleteProduct;
 
   const handleDuplicateProduct = useCallback((row: AdminProductRow) => {
     setProducts((prev) => {
       const nextNum = prev.length + 1;
       const padded = String(nextNum).padStart(3, "0");
+      const nextName = `${row.name} (Copy)`;
+      const copySlug = ensureUniqueProductSlug(
+        nextName,
+        prev.map((p) => p.slug),
+      );
       const copy: AdminProductRow = {
         ...row,
         uid: `adm-prod-copy-${nextNum}-${row.uid}`,
         productId: `PDT-10022026-${padded}`,
-        name: `${row.name} (Copy)`,
+        slug: copySlug,
+        name: nextName,
         updatedAt: "Dec 20, 2026",
       };
       return [copy, ...prev];
@@ -323,29 +498,6 @@ export function AdminProductsView() {
     setPagination((prev) => ({ ...prev, pageIndex: 0 }));
     setOpenMenu(null);
   }, []);
-
-  const handleDeleteProduct = useCallback(
-    (uid: string) => {
-      const customMatch = persistedCustomProducts.find((c) => c.uid === uid);
-      if (customMatch) {
-        setRemovedCustomUids((prev) => [...prev, uid]);
-        setLastDeleted({ item: customMatch, index: 0 });
-        setOpenMenu(null);
-        return;
-      }
-      setProducts((prev) => {
-        const index = prev.findIndex((item) => item.uid === uid);
-        if (index === -1) return prev;
-        const removed = prev[index];
-        setLastDeleted({ item: removed, index });
-        const next = [...prev];
-        next.splice(index, 1);
-        return next;
-      });
-      setOpenMenu(null);
-    },
-    [persistedCustomProducts],
-  );
 
   const handleUndoDelete = () => {
     if (!lastDeleted) return;
@@ -364,71 +516,6 @@ export function AdminProductsView() {
       return next;
     });
     setLastDeleted(null);
-  };
-
-  const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmedName = formState.name.trim();
-    const parsedPrice = Number.parseFloat(formState.price);
-    const parsedStock = Number.parseInt(formState.stock, 10);
-
-    if (!trimmedName) {
-      setFormError("Please enter a product name.");
-      return;
-    }
-    if (Number.isNaN(parsedPrice) || parsedPrice <= 0) {
-      setFormError("Please enter a valid price greater than £0.");
-      return;
-    }
-    if (formState.sizes.length === 0) {
-      setFormError("Select at least one standard size.");
-      return;
-    }
-
-    const safeStock =
-      Number.isNaN(parsedStock) || parsedStock < 0 ? 0 : parsedStock;
-
-    if (modalMode === "edit" && editingUid) {
-      setProducts((prev) =>
-        prev.map((item) =>
-          item.uid === editingUid
-            ? {
-                ...item,
-                name: trimmedName,
-                category: formState.category,
-                price: Number(parsedPrice.toFixed(2)),
-                stock: safeStock,
-                status: formState.status,
-                sizes: formState.sizes,
-                image: formState.image,
-                updatedAt: "Dec 20, 2026",
-              }
-            : item,
-        ),
-      );
-    } else {
-      setProducts((prev) => {
-        const nextSerial = prev.length + 1;
-        const padded = String(nextSerial).padStart(3, "0");
-        const created: AdminProductRow = {
-          uid: `adm-prod-new-${nextSerial}`,
-          productId: `PDT-10022026-${padded}`,
-          storefrontId: "p-3",
-          name: trimmedName,
-          category: formState.category,
-          price: Number(parsedPrice.toFixed(2)),
-          stock: safeStock,
-          sizes: formState.sizes,
-          status: formState.status,
-          image: formState.image,
-          updatedAt: "Dec 20, 2026",
-        };
-        return [created, ...prev];
-      });
-      setPagination((prev) => ({ ...prev, pageIndex: 0 }));
-    }
-
-    setModalMode(null);
   };
 
   const columns = useMemo(
@@ -457,12 +544,21 @@ export function AdminProductsView() {
                     width={88}
                     height={88}
                     sizes="44px"
+                    unoptimized={
+                      row.image.startsWith("blob:") ||
+                      row.image.startsWith("/api/media/")
+                    }
                     className="h-full w-full object-cover object-center"
                   />
                 </span>
-                <span className="line-clamp-2 max-w-[210px] text-[13px] leading-snug font-semibold text-[#141820]">
-                  {row.name}
-                </span>
+                <div className="flex flex-col">
+                  <span className="line-clamp-1 max-w-[210px] text-[13px] leading-snug font-semibold text-[#141820]">
+                    {row.name}
+                  </span>
+                  <span className="line-clamp-1 max-w-[210px] font-mono text-[11px] text-[#7a8394]">
+                    /{row.slug}
+                  </span>
+                </div>
               </div>
             );
           },
@@ -533,14 +629,14 @@ export function AdminProductsView() {
                       role="menu"
                       className="absolute top-full right-0 z-30 mt-1 w-44 origin-top-right rounded-[4px] border border-[#e3e7ef] bg-surface p-1 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.18)]"
                     >
-                      <button
-                        type="button"
+                      <Link
+                        href={`/admin/products/${encodeURIComponent(row.slug || row.uid)}/edit`}
                         role="menuitem"
-                        onClick={() => openEditModal(row)}
-                        className="flex w-full cursor-pointer items-center rounded-[3px] px-2.5 py-1.5 text-left text-[12px] font-medium text-[#141820] transition-colors hover:bg-background hover:text-primary"
+                        onClick={() => setOpenMenu(null)}
+                        className="flex w-full items-center rounded-[3px] px-2.5 py-1.5 text-left text-[12px] font-medium text-[#141820] transition-colors hover:bg-background hover:text-primary"
                       >
                         Edit Product
-                      </button>
+                      </Link>
                       <button
                         type="button"
                         role="menuitem"
@@ -560,7 +656,7 @@ export function AdminProductsView() {
                         Duplicate SKU
                       </button>
                       <Link
-                        href={`/shop/${row.storefrontId}`}
+                        href={`/shop/${row.slug || row.storefrontId}`}
                         role="menuitem"
                         className="mt-0.5 flex w-full items-center justify-between border-t border-[#eff2f6] px-2.5 pt-2 pb-1.5 text-[12px] font-medium text-muted-foreground transition-colors hover:text-primary"
                       >
@@ -588,7 +684,6 @@ export function AdminProductsView() {
       ]),
     [
       openMenu,
-      openEditModal,
       handleToggleStatus,
       handleDuplicateProduct,
       handleDeleteProduct,
@@ -638,10 +733,6 @@ export function AdminProductsView() {
   );
   const paginationItems = buildPaginationItems(safePageIndex + 1, pageCount);
 
-  const kpi = PRODUCTS_KPI_BY_PERIOD[period];
-  const dynamicProductTotal =
-    kpi.baseProductTotal + (products.length - INITIAL_ADMIN_PRODUCTS.length);
-
   const activeFilterCount =
     (statusFilter !== "All" ? 1 : 0) + (categoryFilter !== "All" ? 1 : 0);
 
@@ -649,30 +740,33 @@ export function AdminProductsView() {
     {
       id: "kpi-revenue",
       title: "Total Revenue",
-      value: kpi.revenue,
-      trend: kpi.revenueTrend,
-      positive: kpi.revenuePositive,
+      value: `£${liveRevenue.toLocaleString("en-GB", {
+        minimumFractionDigits: liveRevenue > 0 ? 2 : 0,
+        maximumFractionDigits: 2,
+      })}`,
+      trend: "Live",
+      positive: true,
     },
     {
       id: "kpi-customer",
       title: "Total Customer",
-      value: kpi.customers,
-      trend: kpi.customersTrend,
-      positive: kpi.customersPositive,
+      value: liveCustomers.toLocaleString("en-GB"),
+      trend: "Live",
+      positive: true,
     },
     {
       id: "kpi-transaction",
       title: "Total Transaction",
-      value: kpi.transactions,
-      trend: kpi.transactionsTrend,
-      positive: kpi.transactionsPositive,
+      value: liveTransactions.toLocaleString("en-GB"),
+      trend: "Live",
+      positive: true,
     },
     {
       id: "kpi-product",
       title: "Total Product",
-      value: dynamicProductTotal.toLocaleString(),
-      trend: kpi.productsTrend,
-      positive: kpi.productsPositive,
+      value: products.length.toLocaleString("en-GB"),
+      trend: `${products.filter((p) => p.status === "Active").length} active`,
+      positive: true,
     },
   ] as const;
 
@@ -760,7 +854,7 @@ export function AdminProductsView() {
                       <span>{card.trend}</span>
                     </span>
                     <span className="mt-1 text-[11px] font-medium text-[#6e7785]">
-                      {kpi.comparisonLabel}
+                      from live database
                     </span>
                   </div>
                 </div>
@@ -1267,14 +1361,13 @@ export function AdminProductsView() {
                         >
                           <MdChevronRight className="size-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(item)}
+                        <Link
+                          href={`/admin/products/${encodeURIComponent(item.slug || item.uid)}/edit`}
                           aria-label={`Edit ${item.name}`}
-                          className="inline-flex h-7 cursor-pointer items-center rounded-[3px] border border-[#dfe4ed] bg-surface px-2.5 text-[11.5px] font-medium text-[#2b313b] hover:border-primary hover:text-primary"
+                          className="inline-flex h-7 items-center rounded-[3px] border border-[#dfe4ed] bg-surface px-2.5 text-[11.5px] font-medium text-[#2b313b] hover:border-primary hover:text-primary"
                         >
                           Edit
-                        </button>
+                        </Link>
                         <button
                           type="button"
                           onClick={() => handleDeleteProduct(item.uid)}
@@ -1414,6 +1507,9 @@ export function AdminProductsView() {
                 <h3 className="mt-0.5 text-[18px] font-semibold text-[#141820]">
                   {inspectedProduct.name}
                 </h3>
+                <p className="mt-0.5 font-mono text-[11.5px] text-[#7a8394]">
+                  /shop/{inspectedProduct.slug}
+                </p>
               </div>
               <button
                 type="button"
@@ -1485,268 +1581,103 @@ export function AdminProductsView() {
 
             <div className="mt-5 flex items-center justify-end gap-2.5">
               <Link
-                href={`/shop/${inspectedProduct.storefrontId}`}
+                href={`/shop/${inspectedProduct.slug || inspectedProduct.storefrontId}`}
                 className="inline-flex h-9 items-center gap-1.5 rounded-[3px] border border-[#dfe4ed] bg-surface px-3.5 text-[12.5px] font-semibold text-[#2b313b] transition-colors hover:border-primary hover:text-primary"
               >
                 <span>Storefront</span>
                 <MdOpenInNew className="size-3.5" />
               </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = inspectedProduct;
-                  setInspectedProduct(null);
-                  openEditModal(target);
-                }}
-                className="inline-flex h-9 cursor-pointer items-center rounded-[3px] bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-[#054aa3]"
+              <Link
+                href={`/admin/products/${encodeURIComponent(inspectedProduct.slug || inspectedProduct.uid)}/edit`}
+                onClick={() => setInspectedProduct(null)}
+                className="inline-flex h-9 items-center rounded-[3px] bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground transition-colors hover:bg-[#054aa3]"
               >
                 Edit Product
-              </button>
+              </Link>
             </div>
           </div>
         </div>
       )}
 
-      {/* ADD / EDIT PRODUCT MODAL */}
-      {modalMode && (
+      {/* Custom Confirmation Modal (Delete Product / Status Change — Zero shadcn) */}
+      {pendingProductConfirm && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={
-            modalMode === "add" ? "Add New Product" : "Edit Product"
-          }
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          aria-labelledby="product-confirm-modal-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4"
         >
           <div
-            onClick={() => setModalMode(null)}
-            className="fixed inset-0 bg-[#141820]/40 backdrop-blur-[2px]"
+            onClick={() => {
+              if (!isProductConfirmBusy) setPendingProductConfirm(null);
+            }}
+            className="fixed inset-0 bg-[#141820]/45 backdrop-blur-[2px]"
           />
 
-          <form
-            onSubmit={handleFormSubmit}
-            className="relative z-10 w-full max-w-lg rounded-[4px] border border-[#e3e7ef] bg-surface p-6 shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-4 border-b border-[#eff2f6] pb-3.5">
-              <div>
-                <h3 className="text-[18px] font-semibold text-[#141820]">
-                  {modalMode === "add" ? "Add New Product" : "Edit Product"}
-                </h3>
-                <p className="text-[12px] text-muted-foreground">
-                  Configure handloom SKU details, pricing, and storefront
-                  availability.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalMode(null)}
-                aria-label="Close modal"
-                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-[3px] text-muted-foreground hover:bg-background hover:text-foreground"
-              >
-                <MdClose className="size-5" />
-              </button>
-            </div>
+          <div className="relative z-10 w-full max-w-[440px] rounded-[4px] border border-[#e3e7ef] bg-surface p-6 shadow-[0_24px_60px_-14px_rgba(15,23,42,0.32)]">
+            <h2
+              id="product-confirm-modal-title"
+              className="font-serif text-[24px] leading-tight text-[#141820]"
+            >
+              {pendingProductConfirm.kind === "delete"
+                ? "Delete this product?"
+                : "Update product status?"}
+            </h2>
 
-            {formError && (
-              <p className="mt-3 rounded-[3px] bg-[#fee2e2] px-3 py-2 text-[12px] font-medium text-[#c83232]">
-                {formError}
+            {pendingProductConfirm.kind === "delete" ? (
+              <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#5c6574]">
+                You are about to permanently delete{" "}
+                <strong className="text-[#141820]">
+                  {pendingProductConfirm.product.name}
+                </strong>{" "}
+                ({pendingProductConfirm.product.productId}). This action cannot
+                be undone.
+              </p>
+            ) : (
+              <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#5c6574]">
+                Change{" "}
+                <strong className="text-[#141820]">
+                  {pendingProductConfirm.product.name}
+                </strong>{" "}
+                from{" "}
+                <strong className="text-[#141820]">
+                  {pendingProductConfirm.product.status}
+                </strong>{" "}
+                to{" "}
+                <strong className="text-primary">
+                  {pendingProductConfirm.nextStatus}
+                </strong>
+                ?
               </p>
             )}
-
-            <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="prod-name"
-                  className="block text-[12px] font-semibold text-[#141820]"
-                >
-                  Name Product
-                </label>
-                <input
-                  id="prod-name"
-                  type="text"
-                  value={formState.name}
-                  onChange={(e) =>
-                    setFormState((prev) => ({ ...prev, name: e.target.value }))
-                  }
-                  placeholder="e.g. Royal Indigo Ceremonial Fugu"
-                  className="mt-1 h-9.5 w-full rounded-[3px] border border-[#dfe4ed] bg-surface px-3 text-[13px] text-[#141820] placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="prod-category"
-                  className="block text-[12px] font-semibold text-[#141820]"
-                >
-                  Category
-                </label>
-                <select
-                  id="prod-category"
-                  value={formState.category}
-                  onChange={(e) =>
-                    setFormState((prev) => ({
-                      ...prev,
-                      category: e.target.value as ProductCategory,
-                    }))
-                  }
-                  className="mt-1 h-9.5 w-full rounded-[3px] border border-[#dfe4ed] bg-surface px-2.5 text-[13px] text-[#141820] focus:border-primary focus:outline-none"
-                >
-                  {PRODUCT_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="prod-status"
-                  className="block text-[12px] font-semibold text-[#141820]"
-                >
-                  Status
-                </label>
-                <select
-                  id="prod-status"
-                  value={formState.status}
-                  onChange={(e) =>
-                    setFormState((prev) => ({
-                      ...prev,
-                      status: e.target.value as AdminProductStatus,
-                    }))
-                  }
-                  className="mt-1 h-9.5 w-full rounded-[3px] border border-[#dfe4ed] bg-surface px-2.5 text-[13px] text-[#141820] focus:border-primary focus:outline-none"
-                >
-                  <option value="Active">Active</option>
-                  <option value="Non Active">Non Active</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="prod-price"
-                  className="block text-[12px] font-semibold text-[#141820]"
-                >
-                  Price (£)
-                </label>
-                <input
-                  id="prod-price"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  value={formState.price}
-                  onChange={(e) =>
-                    setFormState((prev) => ({ ...prev, price: e.target.value }))
-                  }
-                  className="mt-1 h-9.5 w-full rounded-[3px] border border-[#dfe4ed] bg-surface px-3 font-mono text-[13px] text-[#141820] focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="prod-stock"
-                  className="block text-[12px] font-semibold text-[#141820]"
-                >
-                  Stock Quantity
-                </label>
-                <input
-                  id="prod-stock"
-                  type="number"
-                  min="0"
-                  value={formState.stock}
-                  onChange={(e) =>
-                    setFormState((prev) => ({ ...prev, stock: e.target.value }))
-                  }
-                  className="mt-1 h-9.5 w-full rounded-[3px] border border-[#dfe4ed] bg-surface px-3 font-mono text-[13px] text-[#141820] focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <span className="block text-[12px] font-semibold text-[#141820]">
-                  Sizes
-                </span>
-                <div className="mt-1.5 flex flex-wrap gap-2">
-                  {STANDARD_SIZES.map((sz) => {
-                    const checked = formState.sizes.includes(sz);
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() =>
-                          setFormState((prev) => ({
-                            ...prev,
-                            sizes: checked
-                              ? prev.sizes.filter((s) => s !== sz)
-                              : [...prev.sizes, sz],
-                          }))
-                        }
-                        className={`h-8 min-w-10 cursor-pointer rounded-[3px] px-2.5 font-mono text-[12px] font-semibold transition-colors ${
-                          checked
-                            ? "bg-primary text-primary-foreground"
-                            : "border border-[#dfe4ed] bg-background text-[#3d4750] hover:border-primary"
-                        }`}
-                      >
-                        {sz}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="prod-image"
-                  className="block text-[12px] font-semibold text-[#141820]"
-                >
-                  Studio Photography
-                </label>
-                <div className="mt-1.5 flex items-center gap-3">
-                  <span className="relative size-11 shrink-0 overflow-hidden rounded-[3px] border border-[#e5e9f0] bg-background">
-                    <Image
-                      src={formState.image}
-                      alt="Selected preview"
-                      width={88}
-                      height={88}
-                      sizes="44px"
-                      className="h-full w-full object-cover object-center"
-                    />
-                  </span>
-                  <select
-                    id="prod-image"
-                    value={formState.image}
-                    onChange={(e) =>
-                      setFormState((prev) => ({
-                        ...prev,
-                        image: e.target.value,
-                      }))
-                    }
-                    className="h-9.5 w-full rounded-[3px] border border-[#dfe4ed] bg-surface px-2.5 text-[13px] text-[#141820] focus:border-primary focus:outline-none"
-                  >
-                    {STUDIO_IMAGE_OPTIONS.map((opt) => (
-                      <option key={opt.src} value={opt.src}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
 
             <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-[#eff2f6] pt-4">
               <button
                 type="button"
-                onClick={() => setModalMode(null)}
-                className="inline-flex h-9 cursor-pointer items-center rounded-[3px] border border-[#dfe4ed] bg-surface px-4 text-[12.5px] font-semibold text-[#3d4750] hover:border-[#141820] hover:text-[#141820]"
+                disabled={isProductConfirmBusy}
+                onClick={() => setPendingProductConfirm(null)}
+                className="inline-flex h-9.5 cursor-pointer items-center rounded-[3px] border border-[#dfe4ed] bg-surface px-4 text-[12.5px] font-semibold text-[#3d4750] transition-colors hover:border-[#141820] disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
-                type="submit"
-                className="inline-flex h-9 cursor-pointer items-center rounded-[3px] bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] hover:bg-[#054aa3]"
+                type="button"
+                disabled={isProductConfirmBusy}
+                onClick={() => void handleConfirmProductAction()}
+                className={`inline-flex h-9.5 cursor-pointer items-center rounded-[3px] px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-60 ${
+                  pendingProductConfirm.kind === "delete"
+                    ? "bg-[#c83232] hover:bg-[#a92626]"
+                    : "bg-primary hover:bg-[#054aa3]"
+                }`}
               >
-                {modalMode === "add" ? "Create Product" : "Save Changes"}
+                {isProductConfirmBusy
+                  ? "Saving..."
+                  : pendingProductConfirm.kind === "delete"
+                    ? "Delete Product"
+                    : "Confirm Update"}
               </button>
             </div>
-          </form>
+          </div>
         </div>
       )}
     </AdminShell>

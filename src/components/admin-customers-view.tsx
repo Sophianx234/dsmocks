@@ -37,11 +37,8 @@ import {
 import { AdminShell } from "@/components/admin-shell";
 import {
   CUSTOMER_AVATAR_POOL,
-  CUSTOMER_TABS,
-  INITIAL_ADMIN_CUSTOMERS,
   type AdminCustomerRow,
   type CustomerRegionSegment,
-  type CustomerTabFilter,
 } from "@/data/admin-customers";
 
 type OrderTierFilter = "all" | "1-10" | "11-25" | "26+";
@@ -168,12 +165,212 @@ const DEFAULT_CUSTOMER_FORM: CustomerFormState = {
   avatar: "/imgs/products/p-2.jpg",
 };
 
+const GHANA_REGION_MATCHERS: readonly {
+  region: string;
+  keywords: readonly string[];
+}[] = [
+  {
+    region: "Greater Accra",
+    keywords: [
+      "greater accra",
+      "accra",
+      "tema",
+      "east legon",
+      "cantonments",
+      "osu",
+      "airport",
+      "madina",
+      "spintex",
+      "kasoa",
+      "achimota",
+      "adenta",
+      "lashibi",
+      "dansoman",
+      "tesano",
+      "dzorwulu",
+    ],
+  },
+  {
+    region: "Ashanti",
+    keywords: ["ashanti", "kumasi", "adum", "obuasi", "ejisu", "tafo"],
+  },
+  {
+    region: "Northern",
+    keywords: ["northern", "tamale", "yendi", "savelugu"],
+  },
+  {
+    region: "Western",
+    keywords: ["western", "takoradi", "sekondi", "tarkwa"],
+  },
+  {
+    region: "Central",
+    keywords: ["central", "cape coast", "winneba", "mankessim", "elmina"],
+  },
+  {
+    region: "Eastern",
+    keywords: ["eastern", "koforidua", "nsawam", "akropong", "nkawkaw"],
+  },
+  {
+    region: "Volta",
+    keywords: ["volta", "ho ", "hohoe", "keta", "kpando", "aflao"],
+  },
+  {
+    region: "Upper East",
+    keywords: ["upper east", "bolgatanga", "navrongo", "bawku"],
+  },
+  {
+    region: "Upper West",
+    keywords: ["upper west", "wa ", "lawra", "tumu"],
+  },
+  {
+    region: "Bono",
+    keywords: ["bono region", "sunyani", "berekum", "dormaa"],
+  },
+  {
+    region: "Bono East",
+    keywords: ["bono east", "techiman", "kintampo", "atebubu"],
+  },
+  {
+    region: "Ahafo",
+    keywords: ["ahafo", "goaso", "bechem"],
+  },
+  {
+    region: "Savannah",
+    keywords: ["savannah", "damongo", "bole", "salaga"],
+  },
+  {
+    region: "North East",
+    keywords: ["north east", "nalerigu", "walewale", "gambaga"],
+  },
+  {
+    region: "Oti",
+    keywords: ["oti", "dambai", "nkwanta", "jasikan"],
+  },
+  {
+    region: "Western North",
+    keywords: ["western north", "sefwi", "bibiani", "wiawso"],
+  },
+];
+
+function resolveGhanaRegion(location: string): string | null {
+  const lower = ` ${location.toLowerCase()} `;
+  for (const entry of GHANA_REGION_MATCHERS) {
+    if (entry.keywords.some((kw) => lower.includes(kw))) {
+      return entry.region;
+    }
+  }
+  return null;
+}
+
 export function AdminCustomersView() {
-  const [customers, setCustomers] = useState<AdminCustomerRow[]>(() => [
-    ...INITIAL_ADMIN_CUSTOMERS,
-  ]);
-  const [activeTab, setActiveTab] =
-    useState<CustomerTabFilter>("All Customers");
+  const [baseCustomers, setCustomers] = useState<AdminCustomerRow[]>([]);
+  const [serverCustomers, setServerCustomers] = useState<AdminCustomerRow[]>(
+    [],
+  );
+  const [pendingCustomerDelete, setPendingCustomerDelete] = useState<
+    AdminCustomerRow[] | null
+  >(null);
+  const [isDeleteBusy, setIsDeleteBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/customers")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            available?: boolean;
+            customers?: Array<{
+              id: string;
+              name: string;
+              email: string;
+              phone: string;
+              location: string;
+              region: string;
+              ordersCount: number;
+              totalSpent: number;
+              avatarUrl: string;
+              isNew: boolean;
+              joinedDate: string;
+            }>;
+          } | null,
+        ) => {
+          if (
+            cancelled ||
+            !payload?.available ||
+            !Array.isArray(payload.customers)
+          ) {
+            return;
+          }
+
+          const mapped: AdminCustomerRow[] = payload.customers.map((c) => {
+            const validRegion: CustomerRegionSegment =
+              c.region === "Europe" || c.region === "Asia"
+                ? c.region
+                : "Others";
+            const dt = new Date(c.joinedDate);
+            const joinedLabel = !Number.isNaN(dt.getTime())
+              ? dt.toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })
+              : "Dec 21, 2026";
+
+            return {
+              id: c.id,
+              name: c.name,
+              email: c.email,
+              phone: c.phone || "020 000 0000",
+              location: c.location,
+              region: validRegion,
+              orders: c.ordersCount,
+              spent: Number(c.totalSpent),
+              avatar: c.avatarUrl || "/imgs/products/p-2.jpg",
+              isNew: Boolean(c.isNew),
+              joinedDate: joinedLabel,
+            };
+          });
+          setServerCustomers(mapped);
+        },
+      )
+      .catch(() => {
+        // Ignore fetch errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const customers = useMemo(() => {
+    const merged = new Map<string, AdminCustomerRow>();
+    for (const srv of serverCustomers) {
+      merged.set(srv.email.toLowerCase(), srv);
+    }
+    for (const local of baseCustomers) {
+      const key = local.email.toLowerCase();
+      if (!merged.has(key)) {
+        merged.set(key, local);
+      }
+    }
+    return Array.from(merged.values());
+  }, [serverCustomers, baseCustomers]);
+
+  // Dynamic segment tabs: All Customers + New Customers + ONLY Ghana regions where customers actually exist
+  const dynamicSegmentTabs = useMemo(() => {
+    const ghanaRegionsPresent = new Set<string>();
+    for (const c of customers) {
+      const detected = resolveGhanaRegion(c.location);
+      if (detected) ghanaRegionsPresent.add(detected);
+    }
+    return [
+      "All Customers",
+      "New Customers",
+      ...Array.from(ghanaRegionsPresent).sort(),
+    ];
+  }, [customers]);
+
+  const [activeTab, setActiveTab] = useState<string>("All Customers");
   const [searchQuery, setSearchQuery] = useState("");
   const [orderTier, setOrderTier] = useState<OrderTierFilter>("all");
   const [minSpend, setMinSpend] = useState<MinSpendFilter>(0);
@@ -248,12 +445,14 @@ export function AdminCustomersView() {
     const query = searchQuery.trim().toLowerCase();
 
     return customers.filter((customer) => {
-      if (activeTab === "New Customers" && !customer.isNew) return false;
-      if (activeTab === "From Europe" && customer.region !== "Europe") {
-        return false;
+      if (activeTab === "All Customers") {
+        // Show all customers
+      } else if (activeTab === "New Customers") {
+        if (!customer.isNew) return false;
+      } else {
+        const customerGhanaRegion = resolveGhanaRegion(customer.location);
+        if (customerGhanaRegion !== activeTab) return false;
       }
-      if (activeTab === "Asia" && customer.region !== "Asia") return false;
-      if (activeTab === "Others" && customer.region !== "Others") return false;
 
       if (orderTier === "1-10" && customer.orders > 10) return false;
       if (
@@ -315,15 +514,8 @@ export function AdminCustomersView() {
   }, []);
 
   const handleDeleteSingle = useCallback((customer: AdminCustomerRow) => {
-    setCustomers((prev) => prev.filter((item) => item.id !== customer.id));
-    setRowSelection((prev) => {
-      if (!prev[customer.id]) return prev;
-      const next = { ...prev };
-      delete next[customer.id];
-      return next;
-    });
-    setLastDeleted([customer]);
     setOpenPopover(null);
+    setPendingCustomerDelete([customer]);
   }, []);
 
   const selectedIds = useMemo(
@@ -334,11 +526,60 @@ export function AdminCustomersView() {
   const handleDeleteSelected = () => {
     if (selectedIds.length === 0) return;
     const selectedSet = new Set(selectedIds);
-    const removed = customers.filter((c) => selectedSet.has(c.id));
-    setCustomers((prev) => prev.filter((c) => !selectedSet.has(c.id)));
-    setRowSelection({});
-    setLastDeleted(removed);
+    const targets = customers.filter((c) => selectedSet.has(c.id));
+    if (targets.length === 0) return;
+    setOpenPopover(null);
+    setPendingCustomerDelete(targets);
   };
+
+  const handleConfirmDeleteCustomers = useCallback(async () => {
+    if (!pendingCustomerDelete || pendingCustomerDelete.length === 0) return;
+    setIsDeleteBusy(true);
+    try {
+      const idsToDelete = new Set(pendingCustomerDelete.map((c) => c.id));
+      const emailsToDelete = new Set(
+        pendingCustomerDelete.map((c) => c.email.toLowerCase()),
+      );
+
+      setServerCustomers((prev) =>
+        prev.filter(
+          (c) =>
+            !idsToDelete.has(c.id) &&
+            !emailsToDelete.has(c.email.toLowerCase()),
+        ),
+      );
+      setCustomers((prev) =>
+        prev.filter(
+          (c) =>
+            !idsToDelete.has(c.id) &&
+            !emailsToDelete.has(c.email.toLowerCase()),
+        ),
+      );
+      setRowSelection((prev) => {
+        const next = { ...prev };
+        for (const id of idsToDelete) delete next[id];
+        return next;
+      });
+      setInspectedCustomer((prev) =>
+        prev && idsToDelete.has(prev.id) ? null : prev,
+      );
+
+      for (const customer of pendingCustomerDelete) {
+        await fetch(
+          `/api/customers?id=${encodeURIComponent(customer.id)}`,
+          { method: "DELETE" },
+        );
+      }
+      setExportNotice(
+        pendingCustomerDelete.length === 1
+          ? `Deleted customer ${pendingCustomerDelete[0].name}`
+          : `Deleted ${pendingCustomerDelete.length} customers`,
+      );
+    } finally {
+      setIsDeleteBusy(false);
+      setPendingCustomerDelete(null);
+    }
+  }, [pendingCustomerDelete]);
 
   const handleUndoDelete = () => {
     if (!lastDeleted || lastDeleted.length === 0) return;
@@ -714,7 +955,7 @@ export function AdminCustomersView() {
             aria-label="Customer regional and lifecycle segments"
             className="inline-flex flex-wrap items-center gap-1 rounded-[3px] bg-[#f3f5f8] p-1"
           >
-            {CUSTOMER_TABS.map((tab) => {
+            {dynamicSegmentTabs.map((tab) => {
               const isSelected = activeTab === tab;
               return (
                 <button
@@ -1663,6 +1904,78 @@ export function AdminCustomersView() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Custom Confirmation Modal (Delete Customer(s) — Zero shadcn) */}
+      {pendingCustomerDelete && pendingCustomerDelete.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="customer-delete-modal-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={() => {
+              if (!isDeleteBusy) setPendingCustomerDelete(null);
+            }}
+            className="fixed inset-0 bg-[#141820]/45 backdrop-blur-[2px]"
+          />
+
+          <div className="relative z-10 w-full max-w-[440px] rounded-[4px] border border-[#e3e7ef] bg-surface p-6 shadow-[0_24px_60px_-14px_rgba(15,23,42,0.32)]">
+            <h2
+              id="customer-delete-modal-title"
+              className="font-serif text-[24px] leading-tight text-[#141820]"
+            >
+              {pendingCustomerDelete.length === 1
+                ? "Delete this customer?"
+                : `Delete ${pendingCustomerDelete.length} customers?`}
+            </h2>
+
+            <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#5c6574]">
+              {pendingCustomerDelete.length === 1 ? (
+                <>
+                  You are about to permanently remove{" "}
+                  <strong className="text-[#141820]">
+                    {pendingCustomerDelete[0].name}
+                  </strong>{" "}
+                  ({pendingCustomerDelete[0].email}) from the system. This
+                  action cannot be undone.
+                </>
+              ) : (
+                <>
+                  You are about to permanently remove{" "}
+                  <strong className="text-[#141820]">
+                    {pendingCustomerDelete.length} selected customers
+                  </strong>{" "}
+                  from the system. This action cannot be undone.
+                </>
+              )}
+            </p>
+
+            <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-[#eff2f6] pt-4">
+              <button
+                type="button"
+                disabled={isDeleteBusy}
+                onClick={() => setPendingCustomerDelete(null)}
+                className="inline-flex h-9.5 cursor-pointer items-center rounded-[3px] border border-[#dfe4ed] bg-surface px-4 text-[12.5px] font-semibold text-[#3d4750] transition-colors hover:border-[#141820] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleteBusy}
+                onClick={() => void handleConfirmDeleteCustomers()}
+                className="inline-flex h-9.5 cursor-pointer items-center rounded-[3px] bg-[#c83232] px-4 text-[12.5px] font-semibold text-white transition-colors hover:bg-[#a92626] disabled:opacity-60"
+              >
+                {isDeleteBusy
+                  ? "Deleting..."
+                  : pendingCustomerDelete.length === 1
+                    ? "Delete Customer"
+                    : "Delete Selected"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </AdminShell>

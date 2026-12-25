@@ -18,7 +18,14 @@ import {
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   MdArrowDownward,
   MdArrowUpward,
@@ -39,17 +46,20 @@ import {
   MdTune,
   MdUnfoldMore,
 } from "react-icons/md";
-import { AdminShell } from "@/components/admin-shell";
+import { AdminShell, matchesAdminDateRange } from "@/components/admin-shell";
 import {
-  INITIAL_ADMIN_ORDERS,
-  ORDERS_KPI_BY_TIMEFRAME,
+  getVerifiedAdminOrdersServerSnapshot,
+  loadVerifiedAdminOrders,
   ORDERS_TIMEFRAMES,
+  subscribeVerifiedAdminOrders,
+  upsertVerifiedAdminOrder,
   type AdminOrderFulfillmentStatus,
   type AdminOrderRecord,
+  type OrderLineItem,
   type OrderPaymentMethod,
   type OrdersTimeframe,
 } from "@/data/admin-orders";
-import { CATALOG_PRODUCTS } from "@/data/products";
+import { CATALOG_PRODUCTS, STANDARD_SIZES, type StandardSize } from "@/data/products";
 
 const OrderLocationMap = dynamic(
   () => import("@/components/order-location-map"),
@@ -67,8 +77,11 @@ const PAGE_SIZE_CHOICES = [10, 15, 20, 25] as const;
 
 const FULFILLMENT_FILTERS: readonly ("All" | AdminOrderFulfillmentStatus)[] = [
   "All",
-  "Delivered",
+  "Order Placed",
+  "Picked",
+  "Packed",
   "Shipped",
+  "Delivered",
   "Processing",
   "Returned",
 ];
@@ -137,6 +150,9 @@ function FulfillmentBadge({
   status: AdminOrderFulfillmentStatus;
 }) {
   const styles: Record<AdminOrderFulfillmentStatus, string> = {
+    "Order Placed": "bg-[#f1f5f9] text-[#334155]",
+    Picked: "bg-[#fef3c7] text-[#b45309]",
+    Packed: "bg-[#ede9fe] text-[#6d28d9]",
     Delivered: "bg-[#e6f7ee] text-[#15803d]",
     Shipped: "bg-[#e7f1ff] text-[#0656be]",
     Processing: "bg-[#fef3c7] text-[#b45309]",
@@ -205,7 +221,7 @@ interface ManualOrderFormState {
 const DEFAULT_MANUAL_ORDER: ManualOrderFormState = {
   buyer: "",
   buyerEmail: "",
-  buyerPhone: "+233 24 481 9201",
+  buyerPhone: "020 481 9201",
   productId: "p-3",
   quantity: "1",
   paymentMethod: "Paystack •• 4821",
@@ -217,14 +233,204 @@ const DEFAULT_MANUAL_ORDER: ManualOrderFormState = {
 };
 
 export function AdminOrdersView() {
-  const [orders, setOrders] = useState<AdminOrderRecord[]>(() => [
-    ...INITIAL_ADMIN_ORDERS,
-  ]);
+  const verifiedLocalOrders = useSyncExternalStore(
+    subscribeVerifiedAdminOrders,
+    loadVerifiedAdminOrders,
+    getVerifiedAdminOrdersServerSnapshot,
+  );
+  const [baseOrders, setOrders] = useState<AdminOrderRecord[]>([]);
+  const [d1Orders, setD1Orders] = useState<AdminOrderRecord[]>([]);
+  const [pendingConfirm, setPendingConfirm] = useState<
+    | {
+        kind: "status";
+        order: AdminOrderRecord;
+        nextStatus: AdminOrderFulfillmentStatus;
+      }
+    | { kind: "delete"; order: AdminOrderRecord }
+    | null
+  >(null);
+  const [isConfirmBusy, setIsConfirmBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/orders")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            available?: boolean;
+            orders?: Array<{
+              id: string;
+              orderNumber: string;
+              customerName: string;
+              customerEmail: string;
+              customerPhone: string;
+              collectionSummary: string;
+              itemsJson: string;
+              total: number;
+              shippingFee: number;
+              paymentMethod: string;
+              paystackReference?: string | null;
+              paymentStatus: string;
+              paidAt?: string | null;
+              status: string;
+              deliveryAddress: string;
+              deliveryCity: string;
+              deliveryRegion: string;
+              deliveryCountry: string;
+              deliveryPostalCode: string;
+              deliveryLat: number;
+              deliveryLng: number;
+              landmarkNote: string;
+              createdAt: string;
+            }>;
+          } | null,
+        ) => {
+          if (
+            cancelled ||
+            !payload?.available ||
+            !Array.isArray(payload.orders)
+          ) {
+            return;
+          }
+          const mapped: AdminOrderRecord[] = payload.orders
+            .filter((row) => row.paymentStatus !== "Failed")
+            .map((row) => {
+              let parsedItems: OrderLineItem[] = [
+                {
+                  productId: "p-3",
+                  title: row.collectionSummary,
+                  image: "/imgs/products/p-3.jpg",
+                  size: "L",
+                  quantity: 1,
+                  unitPrice: Number(row.total),
+                },
+              ];
+              try {
+                const raw = JSON.parse(row.itemsJson) as Array<{
+                  productId?: string;
+                  title?: string;
+                  image?: string;
+                  size?: string;
+                  quantity?: number;
+                  unitPrice?: number;
+                }>;
+                if (Array.isArray(raw) && raw.length > 0) {
+                  parsedItems = raw.map((li) => ({
+                    productId: li.productId || "p-3",
+                    title: li.title || "Midnight Woven Batakari",
+                    image: li.image || "/imgs/products/p-3.jpg",
+                    size: STANDARD_SIZES.includes(li.size as StandardSize)
+                      ? (li.size as StandardSize)
+                      : "L",
+                    quantity: li.quantity || 1,
+                    unitPrice: Number(li.unitPrice || row.total),
+                  }));
+                }
+              } catch {
+                // Keep default fallback line item
+              }
+
+              const createdDate = new Date(row.createdAt);
+              const validDate = !Number.isNaN(createdDate.getTime());
+              const dateLabel = validDate
+                ? `${String(createdDate.getUTCMonth() + 1).padStart(2, "0")}/${String(createdDate.getUTCDate()).padStart(2, "0")}/${String(createdDate.getUTCFullYear()).slice(-2)}`
+                : "12/21/26";
+              const timeLabel = validDate
+                ? `${String(createdDate.getUTCHours()).padStart(2, "0")}:${String(createdDate.getUTCMinutes()).padStart(2, "0")} GMT`
+                : "16:00 GMT";
+
+              const validPayments: OrderPaymentMethod[] = [
+                "Paystack •• 4821",
+                "Visa 4444",
+                "Store Credit",
+                "MTN MoMo",
+                "Mastercard 8819",
+              ];
+              const mappedPayment: OrderPaymentMethod = validPayments.includes(
+                row.paymentMethod as OrderPaymentMethod,
+              )
+                ? (row.paymentMethod as OrderPaymentMethod)
+                : "Paystack •• 4821";
+
+              const validStatuses: AdminOrderFulfillmentStatus[] = [
+                "Order Placed",
+                "Picked",
+                "Packed",
+                "Delivered",
+                "Shipped",
+                "Processing",
+                "Returned",
+              ];
+              const mappedStatus: AdminOrderFulfillmentStatus =
+                validStatuses.includes(
+                  row.status as AdminOrderFulfillmentStatus,
+                )
+                  ? (row.status as AdminOrderFulfillmentStatus)
+                  : "Order Placed";
+
+              return {
+                uid: row.id,
+                orderId: row.orderNumber.startsWith("#")
+                  ? row.orderNumber
+                  : `#${row.orderNumber}`,
+                collectionItem: row.collectionSummary,
+                buyer: row.customerName,
+                buyerEmail: row.customerEmail,
+                buyerPhone: row.customerPhone || "020 000 0000",
+                buyerAvatar: "/imgs/products/p-3.jpg",
+                date: dateLabel,
+                placedAtTime: timeLabel,
+                total: Number(row.total),
+                shippingFee: Number(row.shippingFee || 0),
+                paymentMethod: mappedPayment,
+                paystackReference: row.paystackReference || undefined,
+                paymentStatus: row.paymentStatus || "Paid",
+                paidAt: row.paidAt || undefined,
+                status: mappedStatus,
+                deliveryPin: {
+                  address: row.deliveryAddress,
+                  city: row.deliveryCity,
+                  region: row.deliveryRegion,
+                  country: row.deliveryCountry,
+                  postalCode: row.deliveryPostalCode,
+                  lat: Number(row.deliveryLat || 5.6037),
+                  lng: Number(row.deliveryLng || -0.187),
+                  landmarkNote: row.landmarkNote,
+                },
+                items: parsedItems,
+              };
+            });
+
+          setD1Orders(mapped);
+        },
+      )
+      .catch(() => {
+        // Ignore outside workerd
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const orders = useMemo(() => {
+    const seenOrderIds = new Set<string>();
+    const combined: AdminOrderRecord[] = [];
+    for (const item of [...d1Orders, ...verifiedLocalOrders, ...baseOrders]) {
+      const key = item.orderId.toUpperCase();
+      if (!seenOrderIds.has(key)) {
+        seenOrderIds.add(key);
+        combined.push(item);
+      }
+    }
+    return combined;
+  }, [d1Orders, verifiedLocalOrders, baseOrders]);
   const [timeframe, setTimeframe] = useState<OrdersTimeframe>("Today");
+  const [datePresetIndex, setDatePresetIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
     "All" | AdminOrderFulfillmentStatus
-  >("All");
+  >("Order Placed");
   const [paymentFilter, setPaymentFilter] = useState<
     "All" | OrderPaymentMethod
   >("All");
@@ -274,7 +480,9 @@ export function AdminOrdersView() {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (isCreateModalOpen) {
+        if (pendingConfirm && !isConfirmBusy) {
+          setPendingConfirm(null);
+        } else if (isCreateModalOpen) {
           setIsCreateModalOpen(false);
         } else if (selectedOrderUid) {
           setSelectedOrderUid(null);
@@ -290,7 +498,7 @@ export function AdminOrdersView() {
       document.removeEventListener("mousedown", handlePointerDown);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [openPopover, selectedOrderUid, isCreateModalOpen]);
+  }, [openPopover, selectedOrderUid, isCreateModalOpen, pendingConfirm, isConfirmBusy]);
 
   useEffect(() => {
     if (!actionBanner) return;
@@ -301,6 +509,9 @@ export function AdminOrdersView() {
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return orders.filter((ord) => {
+      if (!matchesAdminDateRange(ord.paidAt || ord.date, datePresetIndex)) {
+        return false;
+      }
       if (statusFilter !== "All" && ord.status !== statusFilter) return false;
       if (paymentFilter !== "All" && ord.paymentMethod !== paymentFilter) {
         return false;
@@ -317,36 +528,114 @@ export function AdminOrdersView() {
       }
       return true;
     });
-  }, [orders, statusFilter, paymentFilter, searchQuery]);
+  }, [orders, datePresetIndex, statusFilter, paymentFilter, searchQuery]);
 
   const selectedIds = useMemo(
     () => Object.keys(rowSelection).filter((k) => rowSelection[k]),
     [rowSelection],
   );
 
-  const handleUpdateOrderStatus = useCallback(
+  const requestUpdateOrderStatus = useCallback(
     (uid: string, nextStatus: AdminOrderFulfillmentStatus) => {
-      setOrders((prev) =>
-        prev.map((o) => (o.uid === uid ? { ...o, status: nextStatus } : o)),
-      );
+      const target = orders.find((o) => o.uid === uid);
+      if (!target || target.status === nextStatus) {
+        setOpenPopover(null);
+        return;
+      }
       setOpenPopover(null);
-      setActionBanner(`Updated order status to ${nextStatus}`);
+      setPendingConfirm({ kind: "status", order: target, nextStatus });
     },
-    [],
+    [orders],
   );
 
-  const handleDeleteOrder = useCallback((record: AdminOrderRecord) => {
-    setOrders((prev) => prev.filter((o) => o.uid !== record.uid));
-    setRowSelection((prev) => {
-      if (!prev[record.uid]) return prev;
-      const next = { ...prev };
-      delete next[record.uid];
-      return next;
-    });
-    setLastDeleted(record);
-    setSelectedOrderUid((prev) => (prev === record.uid ? null : prev));
+  const requestDeleteOrder = useCallback((record: AdminOrderRecord) => {
     setOpenPopover(null);
+    setPendingConfirm({ kind: "delete", order: record });
   }, []);
+
+  const handleConfirmAction = useCallback(async () => {
+    if (!pendingConfirm) return;
+    setIsConfirmBusy(true);
+
+    try {
+      if (pendingConfirm.kind === "status") {
+        const { order, nextStatus } = pendingConfirm;
+        const updatedRecord: AdminOrderRecord = {
+          ...order,
+          status: nextStatus,
+        };
+
+        setD1Orders((prev) =>
+          prev.map((o) =>
+            o.uid === order.uid || o.orderId === order.orderId
+              ? updatedRecord
+              : o,
+          ),
+        );
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.uid === order.uid || o.orderId === order.orderId
+              ? updatedRecord
+              : o,
+          ),
+        );
+        upsertVerifiedAdminOrder(updatedRecord);
+
+        await fetch("/api/orders", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: order.orderId,
+            status: nextStatus,
+          }),
+        });
+
+        if (nextStatus === "Delivered" && statusFilter === "All") {
+          setSelectedOrderUid((prev) => (prev === order.uid ? null : prev));
+        }
+
+        setActionBanner(
+          nextStatus === "Delivered"
+            ? `${order.orderId} marked Delivered and moved out of active table`
+            : `Updated ${order.orderId} tracking to ${nextStatus}`,
+        );
+      } else {
+        const { order } = pendingConfirm;
+        setD1Orders((prev) =>
+          prev.filter(
+            (o) => o.uid !== order.uid && o.orderId !== order.orderId,
+          ),
+        );
+        setOrders((prev) =>
+          prev.filter(
+            (o) => o.uid !== order.uid && o.orderId !== order.orderId,
+          ),
+        );
+        setRowSelection((prev) => {
+          if (!prev[order.uid]) return prev;
+          const next = { ...prev };
+          delete next[order.uid];
+          return next;
+        });
+        setSelectedOrderUid((prev) => (prev === order.uid ? null : prev));
+
+        await fetch(
+          `/api/orders?orderId=${encodeURIComponent(order.orderId)}`,
+          { method: "DELETE" },
+        );
+
+        setActionBanner(`Deleted order ${order.orderId}`);
+      }
+    } catch {
+      setActionBanner("Could not persist change to server — please retry.");
+    } finally {
+      setIsConfirmBusy(false);
+      setPendingConfirm(null);
+    }
+  }, [pendingConfirm, statusFilter]);
+
+  const handleUpdateOrderStatus = requestUpdateOrderStatus;
+  const handleDeleteOrder = requestDeleteOrder;
 
   const handleUndoDelete = () => {
     if (!lastDeleted) return;
@@ -372,9 +661,24 @@ export function AdminOrdersView() {
       return;
     }
     const idSet = new Set(selectedIds);
+    const targets = orders.filter((o) => idSet.has(o.uid));
+    setD1Orders((prev) =>
+      prev.map((o) => (idSet.has(o.uid) ? { ...o, status: "Delivered" } : o)),
+    );
     setOrders((prev) =>
       prev.map((o) => (idSet.has(o.uid) ? { ...o, status: "Delivered" } : o)),
     );
+    for (const target of targets) {
+      upsertVerifiedAdminOrder({ ...target, status: "Delivered" });
+      void fetch("/api/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: target.orderId,
+          status: "Delivered",
+        }),
+      }).catch(() => {});
+    }
     setRowSelection({});
     setOpenPopover(null);
     setActionBanner(`Marked ${selectedIds.length} orders as Delivered`);
@@ -482,7 +786,7 @@ export function AdminOrdersView() {
         qty > 1 ? `${chosenProduct.title} (×${qty})` : chosenProduct.title,
       buyer: buyerName,
       buyerEmail,
-      buyerPhone: manualForm.buyerPhone.trim() || "+233 24 481 9201",
+      buyerPhone: manualForm.buyerPhone.trim() || "020 481 9201",
       buyerAvatar: chosenProduct.image,
       date: "12/20/26",
       placedAtTime: "11:10 GMT",
@@ -593,13 +897,26 @@ export function AdminOrdersView() {
           ),
         }),
         columnHelper.accessor("paymentMethod", {
-          header: "Refund Method",
+          header: "Payment / Status",
           sortFn: "alphanumeric",
-          cell: (info) => (
-            <span className="text-[13px] font-medium text-[#141820]">
-              {info.getValue()}
-            </span>
-          ),
+          cell: (info) => {
+            const ord = info.row.original;
+            return (
+              <div className="flex flex-col">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[13px] font-medium text-[#141820]">
+                    {info.getValue()}
+                  </span>
+                  {ord.paymentStatus === "Paid" && (
+                    <span className="rounded-[2px] bg-[#e6f7ee] px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-[#15803d]">
+                      PAID
+                    </span>
+                  )}
+                </div>
+                
+              </div>
+            );
+          },
         }),
         columnHelper.display({
           id: "actions",
@@ -646,7 +963,6 @@ export function AdminOrdersView() {
                       className="flex w-full cursor-pointer items-center justify-between rounded-[3px] px-2.5 py-1.5 text-left text-[12.5px] font-semibold text-primary transition-colors hover:bg-primary/8"
                     >
                       <span>View Order Details</span>
-                      <MdLocationOn className="size-4" />
                     </button>
 
                     <button
@@ -737,9 +1053,19 @@ export function AdminOrdersView() {
   const currentRows = table.getRowModel().rows;
   const paginationItems = buildOrdersPagination(safePageIndex + 1, pageCount);
 
-  const kpi = ORDERS_KPI_BY_TIMEFRAME[timeframe];
-  const dynamicOrdersCount =
-    kpi.ordersCount + (orders.length - INITIAL_ADMIN_ORDERS.length);
+  const liveRevenueTotal = useMemo(
+    () => orders.reduce((sum, o) => sum + o.total, 0),
+    [orders],
+  );
+  const dynamicRevenueLabel = liveRevenueTotal.toLocaleString("en-GB", {
+    minimumFractionDigits: liveRevenueTotal > 0 ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+  const dynamicOrdersCount = orders.length;
+  const liveReturnsCount = useMemo(
+    () => orders.filter((o) => o.status === "Returned").length,
+    [orders],
+  );
 
   const activeFilterCount =
     (statusFilter !== "All" ? 1 : 0) + (paymentFilter !== "All" ? 1 : 0);
@@ -761,7 +1087,11 @@ export function AdminOrdersView() {
   };
 
   return (
-    <AdminShell activeSection="Orders">
+    <AdminShell
+      activeSection="Orders"
+      presetIndex={datePresetIndex}
+      onPresetChange={setDatePresetIndex}
+    >
       <div ref={rootRef} className="flex flex-col gap-5">
         {/* ROW 1: Top Page Action Bar ("Orders" | Export + More Actions v) */}
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -949,21 +1279,17 @@ export function AdminOrdersView() {
                   £
                 </span>
                 <span className="text-[28px] font-bold tracking-[-0.025em]">
-                  {kpi.revenueAmount}
+                  {dynamicRevenueLabel}
                 </span>
               </span>
 
               <div className="flex flex-col items-end">
-                <span
-                  className={`inline-flex items-center gap-1 font-mono text-[12px] leading-none font-semibold tabular-nums ${
-                    kpi.revenuePositive ? "text-primary" : "text-[#d9383a]"
-                  }`}
-                >
+                <span className="inline-flex items-center gap-1 font-mono text-[12px] leading-none font-semibold text-primary tabular-nums">
                   <MdSignalCellularAlt className="size-3.5" />
-                  <span>{kpi.revenueDelta}</span>
+                  <span>Live</span>
                 </span>
                 <span className="mt-1 text-[11.5px] text-[#6e7785]">
-                  {kpi.comparisonText}
+                  settled revenue
                 </span>
               </div>
             </div>
@@ -1003,16 +1329,12 @@ export function AdminOrdersView() {
               </span>
 
               <div className="flex flex-col items-end">
-                <span
-                  className={`inline-flex items-center gap-1 font-mono text-[12px] leading-none font-semibold tabular-nums ${
-                    kpi.ordersPositive ? "text-primary" : "text-[#d9383a]"
-                  }`}
-                >
+                <span className="inline-flex items-center gap-1 font-mono text-[12px] leading-none font-semibold text-primary tabular-nums">
                   <MdSignalCellularAlt className="size-3.5" />
-                  <span>{kpi.ordersDelta}</span>
+                  <span>Live</span>
                 </span>
                 <span className="mt-1 text-[11.5px] text-[#6e7785]">
-                  {kpi.comparisonText}
+                  total placed
                 </span>
               </div>
             </div>
@@ -1048,20 +1370,16 @@ export function AdminOrdersView() {
 
             <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
               <span className="font-mono text-[28px] leading-none font-bold tracking-[-0.025em] text-[#141820] tabular-nums">
-                {kpi.returnsCount.toLocaleString()}
+                {liveReturnsCount.toLocaleString()}
               </span>
 
               <div className="flex flex-col items-end">
-                <span
-                  className={`inline-flex items-center gap-1 font-mono text-[12px] leading-none font-semibold tabular-nums ${
-                    kpi.returnsPositive ? "text-primary" : "text-[#d9383a]"
-                  }`}
-                >
+                <span className="inline-flex items-center gap-1 font-mono text-[12px] leading-none font-semibold text-[#5c6574] tabular-nums">
                   <MdSignalCellularAlt className="size-3.5" />
-                  <span>{kpi.returnsDelta}</span>
+                  <span>Live</span>
                 </span>
                 <span className="mt-1 text-[11.5px] text-[#6e7785]">
-                  {kpi.comparisonText}
+                  returned orders
                 </span>
               </div>
             </div>
@@ -1624,27 +1942,42 @@ export function AdminOrdersView() {
 
                 <div className="flex flex-col justify-between rounded-[4px] border border-[#e6eaf0] p-3.5">
                   <div>
-                    <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                      Payment / Refund Method
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Payment / Settlement
+                      </p>
+                      <span className="rounded-[2px] bg-[#e6f7ee] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#15803d]">
+                        {activeOrder.paymentStatus || "Paid"}
+                      </span>
+                    </div>
                     <p className="mt-1 text-[13.5px] font-semibold text-[#141820]">
                       {activeOrder.paymentMethod}
                     </p>
+                    {activeOrder.paystackReference && (
+                      <p className="mt-1 truncate font-mono text-[11px] text-[#4a5260]">
+                        {activeOrder.paystackReference}
+                      </p>
+                    )}
                   </div>
-                  <p className="mt-2 font-mono text-[11px] text-[#188656]">
-                    Verified Settlement
-                  </p>
+                  
                 </div>
               </div>
 
-              {/* Fulfillment Status Switcher */}
+              {/* Fulfillment / Order Tracking Status Switcher */}
               <div className="mt-5">
                 <p className="text-[11.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  Update Fulfillment Status
+                  Update Order Tracking Timeline
                 </p>
-                <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                   {(
-                    ["Processing", "Shipped", "Delivered", "Returned"] as const
+                    [
+                      "Order Placed",
+                      "Picked",
+                      "Packed",
+                      "Shipped",
+                      "Delivered",
+                      "Returned",
+                    ] as const
                   ).map((st) => (
                     <button
                       key={st}
@@ -2022,6 +2355,99 @@ export function AdminOrdersView() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Custom Confirmation Modal (Status Change / Delete Order — Zero shadcn) */}
+      {pendingConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="order-confirm-modal-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={() => {
+              if (!isConfirmBusy) setPendingConfirm(null);
+            }}
+            className="fixed inset-0 bg-[#141820]/45 backdrop-blur-[2px]"
+          />
+
+          <div className="relative z-10 w-full max-w-[440px] rounded-[4px] border border-[#e3e7ef] bg-surface p-6 shadow-[0_24px_60px_-14px_rgba(15,23,42,0.32)]">
+            <h2
+              id="order-confirm-modal-title"
+              className="font-serif text-[24px] leading-tight text-[#141820]"
+            >
+              {pendingConfirm.kind === "delete"
+                ? "Delete this order?"
+                : "Update order tracking status?"}
+            </h2>
+
+            {pendingConfirm.kind === "delete" ? (
+              <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#5c6574]">
+                You are about to permanently remove order{" "}
+                <strong className="font-mono text-[#141820]">
+                  {pendingConfirm.order.orderId}
+                </strong>{" "}
+                placed by{" "}
+                <strong className="text-[#141820]">
+                  {pendingConfirm.order.buyer}
+                </strong>
+                . This action cannot be undone.
+              </p>
+            ) : (
+              <div className="mt-3 text-[13.5px] leading-relaxed text-[#5c6574]">
+                <p>
+                  Move order{" "}
+                  <strong className="font-mono text-[#141820]">
+                    {pendingConfirm.order.orderId}
+                  </strong>{" "}
+                  from{" "}
+                  <strong className="text-[#141820]">
+                    {pendingConfirm.order.status}
+                  </strong>{" "}
+                  to{" "}
+                  <strong className="text-primary">
+                    {pendingConfirm.nextStatus}
+                  </strong>
+                  ?
+                </p>
+                {pendingConfirm.nextStatus === "Delivered" && (
+                  <p className="mt-2.5 rounded-[3px] border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-[12px] text-[#15803d]">
+                    You can view delivered orders anytime under the{" "}
+                    <strong>Delivered</strong> or <strong>All</strong> filter.
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-[#eff2f6] pt-4">
+              <button
+                type="button"
+                disabled={isConfirmBusy}
+                onClick={() => setPendingConfirm(null)}
+                className="inline-flex h-9.5 cursor-pointer items-center rounded-[3px] border border-[#dfe4ed] bg-surface px-4 text-[12.5px] font-semibold text-[#3d4750] transition-colors hover:border-[#141820] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isConfirmBusy}
+                onClick={() => void handleConfirmAction()}
+                className={`inline-flex h-9.5 cursor-pointer items-center rounded-[3px] px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-60 ${
+                  pendingConfirm.kind === "delete"
+                    ? "bg-[#c83232] hover:bg-[#a92626]"
+                    : "bg-primary hover:bg-[#054aa3]"
+                }`}
+              >
+                {isConfirmBusy
+                  ? "Saving..."
+                  : pendingConfirm.kind === "delete"
+                    ? "Delete Order"
+                    : "Confirm Update"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </AdminShell>

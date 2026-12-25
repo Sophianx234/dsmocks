@@ -1,8 +1,22 @@
 import {
+  DEFAULT_CARE_BULLETS,
+  DEFAULT_CRAFT_HIGHLIGHTS,
+  DEFAULT_DESCRIPTION_HEADLINE,
+  DEFAULT_DETAILS_BULLETS,
+  DETAIL_COLOR_OPTIONS,
+  getDefaultSizeAndFitBullets,
+  getProductGallery,
+} from "@/data/product-details";
+import {
   CATALOG_PRODUCTS,
+  getProductHrefSlug,
+  type DetailSizeCode,
   type ProductCategory,
+  type ProductDetailColorOption,
+  type ProductItem,
   type StandardSize,
 } from "@/data/products";
+import { ensureUniqueProductSlug, generateProductSlug } from "@/lib/slug";
 
 export type AdminProductStatus = "Active" | "Non Active";
 
@@ -11,6 +25,7 @@ export type ProductsReportPeriod = "Weekly" | "Monthly" | "Quarterly" | "Yearly"
 export interface AdminProductRow {
   uid: string;
   productId: string;
+  slug: string;
   storefrontId: string;
   name: string;
   category: ProductCategory;
@@ -20,6 +35,7 @@ export interface AdminProductRow {
   status: AdminProductStatus;
   image: string;
   updatedAt: string;
+  pdpProduct?: ProductItem;
 }
 
 export interface ProductKpiSnapshot {
@@ -104,7 +120,7 @@ export const PRODUCTS_KPI_BY_PERIOD: Record<
   },
 };
 
-const PAGE_ONE_CURATED: readonly Omit<AdminProductRow, "uid">[] = [
+const PAGE_ONE_CURATED: readonly Omit<AdminProductRow, "uid" | "slug">[] = [
   {
     productId: "PDT-10022026-001",
     storefrontId: "p-3",
@@ -187,10 +203,19 @@ const ATELIER_EDITIONS = [
 ] as const;
 
 function buildInitialAdminProducts(): AdminProductRow[] {
-  const rows: AdminProductRow[] = PAGE_ONE_CURATED.map((item, idx) => ({
-    ...item,
-    uid: `adm-prod-${idx + 1}`,
-  }));
+  const seenSlugs = new Set<string>();
+  const rows: AdminProductRow[] = PAGE_ONE_CURATED.map((item, idx) => {
+    const baseMatch = CATALOG_PRODUCTS.find((c) => c.id === item.storefrontId);
+    const slug = baseMatch
+      ? getProductHrefSlug(baseMatch)
+      : ensureUniqueProductSlug(item.name, seenSlugs);
+    seenSlugs.add(slug);
+    return {
+      ...item,
+      uid: `adm-prod-${idx + 1}`,
+      slug,
+    };
+  });
 
   let serial = 7;
   for (let pass = 0; pass < ATELIER_EDITIONS.length && serial <= 60; pass++) {
@@ -208,12 +233,19 @@ function buildInitialAdminProducts(): AdminProductRow[] {
       const padded = String(serial).padStart(3, "0");
       const isNonActive = serial % 5 === 0;
       const priceOffset = pass * 6.5;
+      const fullName = `${base.title}${suffix}`;
+      const slug =
+        pass === 0
+          ? getProductHrefSlug(base)
+          : ensureUniqueProductSlug(fullName, seenSlugs);
+      seenSlugs.add(slug);
 
       rows.push({
         uid: `adm-prod-${serial}`,
         productId: `PDT-10022026-${padded}`,
+        slug,
         storefrontId: base.id,
-        name: `${base.title}${suffix}`,
+        name: fullName,
         category: base.category,
         price: Number((base.numericPrice + priceOffset).toFixed(2)),
         stock: isNonActive ? 0 : 12 + ((serial * 7) % 48),
@@ -228,6 +260,15 @@ function buildInitialAdminProducts(): AdminProductRow[] {
   }
 
   return rows;
+}
+
+export function getAllKnownProductSlugs(): string[] {
+  const custom = loadCustomAdminProducts();
+  return [
+    ...CATALOG_PRODUCTS.map((p) => generateProductSlug(p.title)),
+    ...INITIAL_ADMIN_PRODUCTS.map((p) => p.slug),
+    ...custom.map((p) => p.slug || generateProductSlug(p.name)),
+  ];
 }
 
 export const INITIAL_ADMIN_PRODUCTS: readonly AdminProductRow[] =
@@ -283,4 +324,206 @@ export function prependCustomAdminProduct(newItem: AdminProductRow): void {
   } catch {
     // Ignore storage quota errors cleanly
   }
+}
+
+/**
+ * Upserts an edited product into local persistence so editing either a newly
+ * created product OR one of the 60 initial catalog rows updates it cleanly in-place.
+ */
+export function upsertEditedAdminProduct(
+  updatedItem: AdminProductRow,
+  originalUid?: string,
+  originalSlug?: string,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const existing = [...loadCustomAdminProducts()];
+    const matchIdx = existing.findIndex(
+      (item) =>
+        item.uid === updatedItem.uid ||
+        (originalUid && item.uid === originalUid) ||
+        (originalSlug &&
+          item.slug.toLowerCase() === originalSlug.toLowerCase()),
+    );
+
+    if (matchIdx >= 0) {
+      existing[matchIdx] = updatedItem;
+    } else {
+      existing.unshift(updatedItem);
+    }
+
+    const nextRaw = JSON.stringify(existing);
+    window.localStorage.setItem(CUSTOM_PRODUCTS_STORAGE_KEY, nextRaw);
+    cachedRawJson = nextRaw;
+    cachedParsedList = existing;
+    listeners.forEach((fn) => fn());
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+/**
+ * Builds a complete, pre-populated ProductItem (including 4-photo gallery,
+ * swatches, sizes, rich description HTML, specification bullets, and Beyond Compare)
+ * for any AdminProductRow so the Edit Product Studio opens 100% populated.
+ */
+export function buildPrepopulatedPdpItemFromAdminRow(
+  row: AdminProductRow,
+): ProductItem {
+  if (row.pdpProduct) {
+    return {
+      ...row.pdpProduct,
+      id: row.uid,
+      slug: row.slug,
+      sku: row.productId,
+      title: row.name,
+      category: row.category,
+      numericPrice: row.price,
+      price: `£${row.price.toFixed(2)}`,
+      stock: row.stock,
+      image: row.image,
+    };
+  }
+
+  const baseCatalogMatch =
+    CATALOG_PRODUCTS.find((item) => item.id === row.storefrontId) ??
+    CATALOG_PRODUCTS.find(
+      (item) =>
+        getProductHrefSlug(item).toLowerCase() === row.slug.toLowerCase(),
+    ) ??
+    CATALOG_PRODUCTS[0];
+
+  const tempBaseForGallery: ProductItem = {
+    ...baseCatalogMatch,
+    id: row.storefrontId || row.uid,
+    title: row.name,
+    category: row.category,
+    image: row.image,
+    numericPrice: row.price,
+    price: `£${row.price.toFixed(2)}`,
+  };
+
+  const galleryList = getProductGallery(tempBaseForGallery);
+  while (galleryList.length < 4) {
+    galleryList.push(row.image);
+  }
+
+  const mappedColors: ProductDetailColorOption[] = [];
+  for (const cName of baseCatalogMatch.colors) {
+    const found = DETAIL_COLOR_OPTIONS.find(
+      (opt) => opt.name.toLowerCase() === cName.toLowerCase(),
+    );
+    if (found) {
+      mappedColors.push(found);
+    } else if (cName === "Ochre & Gold") {
+      mappedColors.push({ name: "Ochre & Gold", hex: "#C88A2E" });
+    } else if (cName === "Charcoal") {
+      mappedColors.push({ name: "Charcoal", hex: "#2B3038" });
+    }
+  }
+  const finalColors =
+    mappedColors.length > 0
+      ? mappedColors
+      : [DETAIL_COLOR_OPTIONS[0], DETAIL_COLOR_OPTIONS[1]];
+
+  const detailSizes: DetailSizeCode[] =
+    row.sizes.length > 0 ? [...row.sizes] : ["M", "L", "XL"];
+
+  const shortDesc = baseCatalogMatch.description;
+  const generatedHtml = `<p>${shortDesc} Each ${row.name.toLowerCase()} begins as hand-spun cotton yarns dyed in small indigo, ochre, and natural ecru batches before being woven into narrow four-inch cloth strips known as <em>fugu</em>.</p><p>Master tailors join the strips edge to edge with reinforced whip seams and finish the neckline with hand-worked geometric embroidery. Because the cotton is dense yet open-spun, air circulates naturally in warm weather while offering substantial structure in cooler evenings.</p>`;
+
+  const tags = [
+    row.category.replace("'s", ""),
+    ...finalColors.map((c) => c.name),
+    "Handwoven",
+    "Heritage",
+  ];
+
+  return {
+    id: row.uid,
+    slug: row.slug,
+    sku: row.productId,
+    title: row.name,
+    image: row.image,
+    gallery: galleryList.slice(0, 4),
+    badge: baseCatalogMatch.badge,
+    rating: baseCatalogMatch.rating,
+    reviewScore: 4.8,
+    reviewCount: 245,
+    price: `£${row.price.toFixed(2)}`,
+    numericPrice: row.price,
+    originalPrice: `£${(row.price * 1.35).toFixed(2)}`,
+    swatches: finalColors.map((c) => ({ name: c.name, hex: c.hex })),
+    detailColors: finalColors,
+    detailSizes,
+    tags,
+    stock: row.stock,
+    tabs: baseCatalogMatch.tabs,
+    category: row.category,
+    sizes: row.sizes,
+    colors: baseCatalogMatch.colors,
+    description: shortDesc,
+    descriptionHeadline: DEFAULT_DESCRIPTION_HEADLINE,
+    descriptionHtml: generatedHtml,
+    craftHighlights: [...DEFAULT_CRAFT_HIGHLIGHTS],
+    detailsBullets: [...DEFAULT_DETAILS_BULLETS],
+    sizeAndFitBullets: getDefaultSizeAndFitBullets(
+      row.category,
+      detailSizes,
+      finalColors.map((c) => c.name),
+      row.productId,
+    ),
+    careBullets: [...DEFAULT_CARE_BULLETS],
+    beyondCompare: {
+      boutiquePrice: Math.round(row.price * 2.85),
+      importPrice: Math.round(row.price * 5.6),
+      couturePrice: Math.round(row.price * 8.4),
+      freeShipping: true,
+      returnWindowDays: 365,
+    },
+    popularity: baseCatalogMatch.popularity,
+    arrivalOrder: baseCatalogMatch.arrivalOrder,
+  };
+}
+
+/**
+ * Resolves any admin product by `slug`, `uid`, `productId` (SKU), or `storefrontId`
+ * for `/admin/products/[slug]/edit`.
+ */
+export function resolveAdminProductForEdit(slugOrUid: string): {
+  row: AdminProductRow;
+  pdp: ProductItem;
+} | null {
+  const normalized = decodeURIComponent(slugOrUid).trim().toLowerCase();
+  if (!normalized) return null;
+
+  const customList = loadCustomAdminProducts();
+  const customMatch = customList.find(
+    (item) =>
+      item.slug.toLowerCase() === normalized ||
+      item.uid.toLowerCase() === normalized ||
+      item.productId.toLowerCase() === normalized,
+  );
+  if (customMatch) {
+    return {
+      row: customMatch,
+      pdp: buildPrepopulatedPdpItemFromAdminRow(customMatch),
+    };
+  }
+
+  const initialMatch = INITIAL_ADMIN_PRODUCTS.find(
+    (item) =>
+      item.slug.toLowerCase() === normalized ||
+      item.uid.toLowerCase() === normalized ||
+      item.productId.toLowerCase() === normalized ||
+      item.storefrontId.toLowerCase() === normalized,
+  );
+  if (initialMatch) {
+    return {
+      row: initialMatch,
+      pdp: buildPrepopulatedPdpItemFromAdminRow(initialMatch),
+    };
+  }
+
+  return null;
 }
