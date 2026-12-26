@@ -20,7 +20,7 @@ export default defineConfig({
       IMAGES: bindings.images(),
       DB: bindings.d1({ name: "dsmocks-db" }),
       MEDIA_BUCKET: bindings.r2({ name: "dsmocks-media" }),
-      VINEXT_KV_CACHE: bindings.kv(),
+      VINEXT_KV_CACHE: bindings.kv({ id: "aeac6bef5d7e40e2a260c2fbf3f347d7" }),
     },
   }),
 });
