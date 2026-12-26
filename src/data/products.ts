@@ -1,6 +1,10 @@
+import { generateProductSlug } from "@/lib/slug";
+
 export type FilterTab = "Best Seller" | "New Arrivals" | "Most Popular";
 
 export type StandardSize = "S" | "M" | "L" | "XL" | "XXL";
+
+export type DetailSizeCode = "S" | "M" | "L" | "XL" | "XXL" | "XXXL";
 
 export type ProductCategory =
   | "Men's Smocks"
@@ -24,23 +28,59 @@ export interface ProductSwatch {
   hex: string;
 }
 
+export interface ProductDetailColorOption {
+  name: string;
+  hex: string;
+  border?: boolean;
+}
+
+export interface BeyondCompareConfig {
+  boutiquePrice: number;
+  importPrice: number;
+  couturePrice: number;
+  freeShipping: boolean;
+  returnWindowDays: number;
+}
+
 export interface ProductItem {
   id: string;
+  slug?: string;
+  sku?: string;
   title: string;
   image: string;
+  gallery?: readonly string[];
   badge?: "Hot" | "Sale";
   rating: 1 | 2 | 3 | 4 | 5;
+  reviewScore?: number;
+  reviewCount?: number;
   price: string;
   numericPrice: number;
   originalPrice?: string;
   swatches?: readonly ProductSwatch[];
+  detailColors?: readonly ProductDetailColorOption[];
+  detailSizes?: readonly DetailSizeCode[];
+  tags?: readonly string[];
+  stock?: number;
   tabs: readonly FilterTab[];
   category: ProductCategory;
   sizes: readonly StandardSize[];
   colors: readonly ProductColorName[];
   description: string;
+  descriptionHeadline?: string;
+  descriptionHtml?: string;
+  craftHighlights?: readonly string[];
+  detailsBullets?: readonly string[];
+  sizeAndFitBullets?: readonly string[];
+  careBullets?: readonly string[];
+  beyondCompare?: BeyondCompareConfig;
   popularity: number;
   arrivalOrder: number;
+}
+
+export function getProductHrefSlug(
+  product: Pick<ProductItem, "id" | "title" | "slug">,
+): string {
+  return product.slug?.trim() || generateProductSlug(product.title);
 }
 
 export const STANDARD_SIZES: readonly StandardSize[] = [

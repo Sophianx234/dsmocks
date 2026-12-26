@@ -13,18 +13,19 @@ import {
   MdGridOn,
   MdTune,
 } from "react-icons/md";
+import { useCurrency } from "@/components/currency-provider";
+import { useLanguage } from "@/components/language-provider";
 import { ProductCard } from "@/components/product-card";
 import {
-  CATALOG_PRODUCTS,
-  MAX_CATALOG_PRICE,
-  MIN_CATALOG_PRICE,
   PRODUCT_CATEGORIES,
   PRODUCT_COLORS,
   STANDARD_SIZES,
   type ProductCategory,
   type ProductColorName,
+  type ProductItem,
   type StandardSize,
 } from "@/data/products";
+import { mapD1RowToProductItem, type D1ProductRow } from "@/lib/product-mapper";
 
 type SortOption =
   | "default"
@@ -45,32 +46,65 @@ const SORT_OPTIONS: readonly { value: SortOption; label: string }[] = [
 
 const ITEMS_PER_PAGE = 12;
 
-const TOP_RATED_PRODUCTS = [...CATALOG_PRODUCTS]
-  .filter((item) => item.rating === 5)
-  .slice(0, 4);
+interface ShopCatalogProps {
+  initialCategory?: ProductCategory | null;
+}
 
-export function ShopCatalog() {
+export function ShopCatalog({ initialCategory = null }: ShopCatalogProps) {
+  const { t } = useLanguage();
+  const { formatAmount, formatPrice } = useCurrency();
+  const [liveProducts, setLiveProducts] = useState<ProductItem[]>([]);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [sortBy, setSortBy] = useState<SortOption>("default");
   const [isSortOpen, setIsSortOpen] = useState(false);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
   const [selectedCategory, setSelectedCategory] =
-    useState<ProductCategory | null>(null);
+    useState<ProductCategory | null>(initialCategory);
   const [selectedSizes, setSelectedSizes] = useState<StandardSize[]>([]);
   const [selectedColors, setSelectedColors] = useState<ProductColorName[]>([]);
-  const [draftPrice, setDraftPrice] = useState<[number, number]>([
-    MIN_CATALOG_PRICE,
-    MAX_CATALOG_PRICE,
-  ]);
-  const [appliedPrice, setAppliedPrice] = useState<[number, number]>([
-    MIN_CATALOG_PRICE,
-    MAX_CATALOG_PRICE,
-  ]);
+  const [draftPriceState, setDraftPrice] = useState<[number, number] | null>(
+    null,
+  );
+  const [appliedPriceState, setAppliedPrice] = useState<
+    [number, number] | null
+  >(null);
   const [currentPage, setCurrentPage] = useState(1);
 
   const sortDropdownRef = useRef<HTMLDivElement>(null);
   const catalogTopRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/products", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { products?: D1ProductRow[] } | null) => {
+        if (cancelled) return;
+        const activeRows = Array.isArray(payload?.products)
+          ? payload.products.filter(
+              (r) => r.status !== "Non Active" && r.visibility !== "Hidden",
+            )
+          : [];
+        setLiveProducts(activeRows.map(mapD1RowToProductItem));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const priceBounds = useMemo<[number, number]>(() => {
+    if (liveProducts.length === 0) return [0, 200];
+    const prices = liveProducts.map((p) => p.numericPrice);
+    const min = Math.floor(Math.min(...prices));
+    const max = Math.ceil(Math.max(...prices));
+    return [min, max > min ? max : min + 1];
+  }, [liveProducts]);
+
+  const MIN_CATALOG_PRICE = priceBounds[0];
+  const MAX_CATALOG_PRICE = priceBounds[1];
+  const draftPrice = draftPriceState ?? priceBounds;
+  const appliedPrice = appliedPriceState ?? priceBounds;
 
   useEffect(() => {
     if (!isSortOpen) return;
@@ -109,30 +143,51 @@ export function ShopCatalog() {
 
   const categoryCounts = useMemo(() => {
     const counts = new Map<ProductCategory, number>();
-    for (const cat of PRODUCT_CATEGORIES) {
-      counts.set(cat, 0);
-    }
-    for (const product of CATALOG_PRODUCTS) {
+    for (const product of liveProducts) {
       counts.set(product.category, (counts.get(product.category) ?? 0) + 1);
     }
     return counts;
-  }, []);
+  }, [liveProducts]);
+
+  const availableCategories = useMemo(
+    () =>
+      PRODUCT_CATEGORIES.filter((cat) => (categoryCounts.get(cat) ?? 0) > 0),
+    [categoryCounts],
+  );
+
+  const availableSizes = useMemo(
+    () =>
+      STANDARD_SIZES.filter((size) =>
+        liveProducts.some((p) => p.sizes.includes(size)),
+      ),
+    [liveProducts],
+  );
 
   const colorCounts = useMemo(() => {
     const counts = new Map<ProductColorName, number>();
-    for (const col of PRODUCT_COLORS) {
-      counts.set(col.name, 0);
-    }
-    for (const product of CATALOG_PRODUCTS) {
+    for (const product of liveProducts) {
       for (const c of product.colors) {
         counts.set(c, (counts.get(c) ?? 0) + 1);
       }
     }
     return counts;
-  }, []);
+  }, [liveProducts]);
+
+  const availableColors = useMemo(
+    () => PRODUCT_COLORS.filter((col) => (colorCounts.get(col.name) ?? 0) > 0),
+    [colorCounts],
+  );
+
+  const topRatedProducts = useMemo(
+    () =>
+      [...liveProducts]
+        .sort((a, b) => b.rating - a.rating || b.popularity - a.popularity)
+        .slice(0, 4),
+    [liveProducts],
+  );
 
   const filteredAndSortedProducts = useMemo(() => {
-    const filtered = CATALOG_PRODUCTS.filter((product) => {
+    const filtered = liveProducts.filter((product) => {
       if (selectedCategory && product.category !== selectedCategory) {
         return false;
       }
@@ -176,6 +231,7 @@ export function ShopCatalog() {
       }
     });
   }, [
+    liveProducts,
     selectedCategory,
     selectedSizes,
     selectedColors,
@@ -251,11 +307,11 @@ export function ShopCatalog() {
 
   const minPercent =
     ((draftPrice[0] - MIN_CATALOG_PRICE) /
-      (MAX_CATALOG_PRICE - MIN_CATALOG_PRICE)) *
+      Math.max(1, MAX_CATALOG_PRICE - MIN_CATALOG_PRICE)) *
     100;
   const maxPercent =
     ((draftPrice[1] - MIN_CATALOG_PRICE) /
-      (MAX_CATALOG_PRICE - MIN_CATALOG_PRICE)) *
+      Math.max(1, MAX_CATALOG_PRICE - MIN_CATALOG_PRICE)) *
     100;
 
   const currentSortLabel =
@@ -294,12 +350,12 @@ export function ShopCatalog() {
             >
               <span>All Collections</span>
               <span className="font-mono text-[11.5px] text-[#9ba3b0]">
-                ({CATALOG_PRODUCTS.length})
+                ({liveProducts.length})
               </span>
             </button>
           </li>
 
-          {PRODUCT_CATEGORIES.map((category) => {
+          {availableCategories.map((category) => {
             const isSelected = selectedCategory === category;
             const count = categoryCounts.get(category) ?? 0;
             return (
@@ -353,7 +409,7 @@ export function ShopCatalog() {
           aria-label="Filter by standard clothing size"
           className="mt-4 grid grid-cols-5 gap-2"
         >
-          {STANDARD_SIZES.map((size) => {
+          {availableSizes.map((size) => {
             const isSelected = selectedSizes.includes(size);
             return (
               <button
@@ -395,7 +451,7 @@ export function ShopCatalog() {
         </div>
 
         <ul className="mt-4 flex flex-col gap-2.5">
-          {PRODUCT_COLORS.map((color) => {
+          {availableColors.map((color) => {
             const isChecked = selectedColors.includes(color.name);
             const count = colorCounts.get(color.name) ?? 0;
             return (
@@ -512,9 +568,9 @@ export function ShopCatalog() {
 
         <div className="mt-4 flex items-center justify-between gap-3">
           <p className="text-[12.5px] text-muted-foreground">
-            Price:{" "}
+            {t.shop.price}:{" "}
             <span className="ml-1 font-mono font-medium text-[#1b2028] tabular-nums">
-              £{draftPrice[0]} &ndash; £{draftPrice[1]}
+              {formatAmount(draftPrice[0])} &ndash; {formatAmount(draftPrice[1])}
             </span>
           </p>
 
@@ -535,7 +591,7 @@ export function ShopCatalog() {
         </h2>
 
         <ul className="mt-5 flex flex-col gap-4">
-          {TOP_RATED_PRODUCTS.map((item) => (
+          {topRatedProducts.map((item) => (
             <li key={item.id}>
               <Link
                 href={`/shop/${item.id}`}
@@ -558,7 +614,7 @@ export function ShopCatalog() {
                     {item.title}
                   </span>
                   <span className="mt-1 font-mono text-[13px] font-semibold text-primary">
-                    {item.price}
+                    {formatPrice(item.price)}
                   </span>
                 </span>
               </Link>
@@ -745,7 +801,7 @@ export function ShopCatalog() {
                 className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full bg-surface px-3 font-mono text-[11.5px] font-medium text-foreground ring-1 ring-[#dfe4ed] transition-colors duration-150 hover:text-primary"
               >
                 <span>
-                  £{appliedPrice[0]} &ndash; £{appliedPrice[1]}
+                  {formatAmount(appliedPrice[0])} &ndash; {formatAmount(appliedPrice[1])}
                 </span>
                 <MdClose className="size-3.5 text-muted-foreground" />
               </button>

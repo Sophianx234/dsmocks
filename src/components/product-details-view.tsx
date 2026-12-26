@@ -2,7 +2,13 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   FaFacebook,
   FaLinkedin,
@@ -22,8 +28,12 @@ import {
   MdStar,
 } from "react-icons/md";
 import { AdditionalInfoComparison } from "@/components/additional-info-comparison";
+import { useCurrency } from "@/components/currency-provider";
+import { useLanguage } from "@/components/language-provider";
 import { ProductCard } from "@/components/product-card";
 import {
+  DEFAULT_CRAFT_HIGHLIGHTS,
+  DEFAULT_DESCRIPTION_HEADLINE,
   DETAIL_COLOR_OPTIONS,
   DETAIL_SIZES,
   getActiveUnitPriceLabel,
@@ -34,7 +44,24 @@ import {
   RATING_DISTRIBUTION,
   type DetailSize,
 } from "@/data/product-details";
-import { CATALOG_PRODUCTS, type ProductItem } from "@/data/products";
+import {
+  getCustomAdminProductsServerSnapshot,
+  loadCustomAdminProducts,
+  subscribeCustomAdminProducts,
+} from "@/data/admin-products";
+import {
+  addItemToCart,
+  getCartServerSnapshot,
+  isProductWishlisted,
+  loadCartItems,
+  subscribeCartStore,
+  toggleProductWishlist,
+} from "@/data/cart-store";
+import {
+  CATALOG_PRODUCTS,
+  getProductHrefSlug,
+  type ProductItem,
+} from "@/data/products";
 
 type DetailTab = "Description" | "Additional Information" | "Review";
 type ReviewSort = "newest" | "highest" | "lowest";
@@ -64,7 +91,30 @@ interface ProductDetailsViewProps {
   product: ProductItem;
 }
 
-export function ProductDetailsView({ product }: ProductDetailsViewProps) {
+export function ProductDetailsView({
+  product: initialProduct,
+}: ProductDetailsViewProps) {
+  const { t } = useLanguage();
+  const { formatPrice } = useCurrency();
+  const customRows = useSyncExternalStore(
+    subscribeCustomAdminProducts,
+    loadCustomAdminProducts,
+    getCustomAdminProductsServerSnapshot,
+  );
+
+  // When running outside workerd D1, pick up any local Admin Edit overrides for static catalog products
+  const product = useMemo(() => {
+    if (initialProduct.id.startsWith("draft-")) return initialProduct;
+    const initialSlug = getProductHrefSlug(initialProduct).toLowerCase();
+    const localOverride = customRows.find(
+      (r) =>
+        r.pdpProduct &&
+        (r.slug.toLowerCase() === initialSlug ||
+          r.uid.toLowerCase() === initialProduct.id.toLowerCase() ||
+          r.storefrontId.toLowerCase() === initialProduct.id.toLowerCase()),
+    );
+    return localOverride?.pdpProduct ?? initialProduct;
+  }, [initialProduct, customRows]);
   const gallery = useMemo(() => getProductGallery(product), [product]);
   const sku = useMemo(() => getProductSku(product), [product]);
   const activePrice = useMemo(
@@ -73,17 +123,42 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
   );
   const compareAtPrice = useMemo(() => getCompareAtPrice(product), [product]);
 
+  const availableColors = useMemo(
+    () =>
+      product.detailColors && product.detailColors.length > 0
+        ? product.detailColors
+        : DETAIL_COLOR_OPTIONS,
+    [product.detailColors],
+  );
+  const availableSizes = useMemo(
+    () =>
+      product.detailSizes && product.detailSizes.length > 0
+        ? (product.detailSizes as readonly DetailSize[])
+        : DETAIL_SIZES,
+    [product.detailSizes],
+  );
+
   const defaultColorName =
-    DETAIL_COLOR_OPTIONS.find((c) => product.colors.includes(c.name as never))
-      ?.name ?? DETAIL_COLOR_OPTIONS[0].name;
+    availableColors.find((c) => product.colors.includes(c.name as never))
+      ?.name ?? availableColors[0].name;
   const defaultSize: DetailSize =
-    (product.sizes[product.sizes.length - 1] as DetailSize | undefined) ?? "L";
+    (product.sizes[product.sizes.length - 1] as DetailSize | undefined) ??
+    availableSizes[0] ??
+    "L";
 
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [selectedColor, setSelectedColor] = useState<string>(defaultColorName);
   const [selectedSize, setSelectedSize] = useState<DetailSize>(defaultSize);
   const [quantity, setQuantity] = useState(1);
-  const [isWishlisted, setIsWishlisted] = useState(false);
+  const cartItems = useSyncExternalStore(
+    subscribeCartStore,
+    loadCartItems,
+    getCartServerSnapshot,
+  );
+  const isWishlisted = useMemo(
+    () => isProductWishlisted(cartItems, product),
+    [cartItems, product],
+  );
   const [cartNotice, setCartNotice] = useState<"added" | "buying" | null>(null);
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
 
@@ -164,18 +239,31 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
   };
 
   const triggerCartFeedback = (mode: "added" | "buying") => {
+    addItemToCart({
+      product,
+      size: selectedSize,
+      color: selectedColor,
+      quantity,
+      selectExclusively: mode === "buying",
+    });
     setCartNotice(mode);
     window.setTimeout(() => {
       setCartNotice(null);
     }, 1600);
   };
 
-  const tagsList = [
-    product.category.replace("'s", ""),
-    ...product.colors,
-    "Handwoven",
-    "Heritage",
-  ];
+  const tagsList =
+    product.tags && product.tags.length > 0
+      ? [...product.tags]
+      : [
+          product.category.replace("'s", ""),
+          ...product.colors,
+          "Handwoven",
+          "Heritage",
+        ];
+
+  const isInStock = product.stock === undefined || product.stock > 0;
+  const activeMainImg = gallery[activeImageIndex] ?? product.image;
 
   const currentReviewSortLabel =
     REVIEW_SORT_OPTIONS.find((opt) => opt.value === reviewSort)?.label ??
@@ -192,12 +280,16 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
         <div className="flex flex-col">
           <div className="relative aspect-[4/4.45] w-full overflow-hidden bg-[#eeeeef]">
             <Image
-              src={gallery[activeImageIndex]}
+              src={activeMainImg}
               alt={`${product.title} — view ${activeImageIndex + 1}`}
               width={900}
               height={1000}
               loading="eager"
               sizes="(max-width: 1024px) 92vw, 560px"
+              unoptimized={
+                activeMainImg.startsWith("blob:") ||
+                activeMainImg.startsWith("/api/media/")
+              }
               className="h-full w-full object-cover object-center"
             />
 
@@ -245,6 +337,10 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
                     width={220}
                     height={245}
                     sizes="130px"
+                    unoptimized={
+                      imgSrc.startsWith("blob:") ||
+                      imgSrc.startsWith("/api/media/")
+                    }
                     className="h-full w-full object-cover object-center"
                   />
                 </button>
@@ -255,12 +351,23 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
 
         {/* Right: Product Info & Purchase Controls */}
         <div className="flex flex-col items-start text-left">
-          <Link
-            href="/shop"
-            className="text-[13px] text-muted-foreground transition-colors duration-150 hover:text-primary"
-          >
-            {product.category}
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/shop"
+              className="text-[13px] text-muted-foreground transition-colors duration-150 hover:text-primary"
+            >
+              {product.category}
+            </Link>
+            {product.badge && (
+              <span
+                className={`inline-flex items-center rounded-[2px] px-2 py-[2px] text-[10.5px] leading-none font-semibold text-white ${
+                  product.badge === "Hot" ? "bg-[#e81b60]" : "bg-[#f68c74]"
+                }`}
+              >
+                {product.badge}
+              </span>
+            )}
+          </div>
 
           <h1 className="mt-1 text-[26px] leading-tight font-semibold tracking-[-0.02em] text-[#181d25] sm:text-[30px]">
             {product.title}
@@ -287,17 +394,23 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
           {/* Active Price + Strikethrough Original Price */}
           <div className="mt-4 flex items-baseline gap-3 font-mono">
             <span className="text-[24px] font-semibold tracking-[-0.02em] text-[#181d25] sm:text-[26px]">
-              {activePrice}
+              {formatPrice(activePrice)}
             </span>
             <span className="text-[19px] text-[#a5aebc] line-through sm:text-[21px]">
-              {compareAtPrice}
+              {formatPrice(compareAtPrice)}
             </span>
           </div>
 
           {/* Short Garment Description */}
           <p className="mt-3.5 max-w-[54ch] text-[13.5px] leading-[1.68] text-[#5c6574]">
-            {product.description} Woven on traditional narrow strip looms by
-            master northern artisans for enduring structure and breathability.
+            {product.description}
+            {!product.slug && (
+              <>
+                {" "}
+                Woven on traditional narrow strip looms by master northern
+                artisans for enduring structure and breathability.
+              </>
+            )}
           </p>
 
           {/* Color Swatches */}
@@ -312,7 +425,7 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
               aria-label="Select garment color"
               className="mt-2.5 flex items-center gap-3"
             >
-              {DETAIL_COLOR_OPTIONS.map((color) => {
+              {availableColors.map((color) => {
                 const isSelected = selectedColor === color.name;
                 return (
                   <button
@@ -348,7 +461,7 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
               aria-label="Select size"
               className="mt-2.5 flex flex-wrap items-center gap-2"
             >
-              {DETAIL_SIZES.map((size) => {
+              {availableSizes.map((size) => {
                 const isSelected = selectedSize === size;
                 return (
                   <button
@@ -391,9 +504,15 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
               </span>
             </button>
 
-            <span className="inline-flex items-center rounded-[3px] border border-[#34a874]/45 bg-[#eefaf4] px-2.5 py-0.5 text-[11.5px] font-medium text-[#218a5b]">
-              In Stock
-            </span>
+            {isInStock ? (
+              <span className="inline-flex items-center rounded-[3px] border border-[#34a874]/45 bg-[#eefaf4] px-2.5 py-0.5 text-[11.5px] font-medium text-[#218a5b]">
+                In Stock
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-[3px] border border-[#e05252]/40 bg-[#fff5f5] px-2.5 py-0.5 text-[11.5px] font-medium text-[#c83232]">
+                Out of Stock
+              </span>
+            )}
           </div>
 
           {/* Quantity + Add To Cart + Buy Now + Wishlist */}
@@ -433,13 +552,14 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
                   <span>Added</span>
                 </>
               ) : (
-                <span>Add To Cart</span>
+                <span>{t.wishlist.addToCart}</span>
               )}
             </button>
 
             {/* Buy Now (Primary #0656BE) */}
             <Link
-              href="/cart"
+              href="/checkout"
+              onClick={() => triggerCartFeedback("buying")}
               className="inline-flex h-11 min-w-[128px] flex-1 items-center justify-center gap-1.5 rounded-[3px] bg-primary px-6 text-[13px] font-semibold text-primary-foreground transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:flex-none [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#054aa3]"
             >
               Buy Now
@@ -448,7 +568,13 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
             {/* Wishlist Heart */}
             <button
               type="button"
-              onClick={() => setIsWishlisted((prev) => !prev)}
+              onClick={() =>
+                toggleProductWishlist({
+                  product,
+                  size: selectedSize,
+                  color: selectedColor,
+                })
+              }
               aria-label={
                 isWishlisted ? "Remove from wishlist" : "Add to wishlist"
               }
@@ -550,26 +676,37 @@ export function ProductDetailsView({ product }: ProductDetailsViewProps) {
         {activeTab === "Description" && (
           <div className="mx-auto max-w-3xl py-10 text-[14px] leading-[1.8] text-[#4e5766]">
             <h2 className="font-serif text-2xl tracking-[-0.015em] text-[#181d25] sm:text-3xl">
-              Woven strip by strip on traditional northern handlooms.
+              {product.descriptionHeadline || DEFAULT_DESCRIPTION_HEADLINE}
             </h2>
-            <p className="mt-4">
-              {product.description} Each {product.title.toLowerCase()} begins as
-              hand-spun cotton yarns dyed in small indigo, ochre, and natural
-              ecru batches before being woven into narrow four-inch cloth strips
-              known as <em>fugu</em>.
-            </p>
-            <p className="mt-4">
-              Master tailors join the strips edge to edge with reinforced whip
-              seams and finish the neckline with hand-worked geometric
-              embroidery. Because the cotton is dense yet open-spun, air
-              circulates naturally in warm weather while offering substantial
-              structure in cooler evenings.
-            </p>
+            {product.descriptionHtml ? (
+              <div
+                className="tiptap-editor-content mt-4 space-y-3"
+                dangerouslySetInnerHTML={{ __html: product.descriptionHtml }}
+              />
+            ) : (
+              <>
+                <p className="mt-4">
+                  {product.description} Each {product.title.toLowerCase()}{" "}
+                  begins as hand-spun cotton yarns dyed in small indigo, ochre,
+                  and natural ecru batches before being woven into narrow
+                  four-inch cloth strips known as <em>fugu</em>.
+                </p>
+                <p className="mt-4">
+                  Master tailors join the strips edge to edge with reinforced
+                  whip seams and finish the neckline with hand-worked geometric
+                  embroidery. Because the cotton is dense yet open-spun, air
+                  circulates naturally in warm weather while offering
+                  substantial structure in cooler evenings.
+                </p>
+              </>
+            )}
             <ul className="mt-6 grid grid-cols-1 gap-2.5 font-mono text-[12.5px] text-[#2b313b] sm:grid-cols-2">
-              <li>&bull; 100% hand-loomed northern strip-weave cotton</li>
-              <li>&bull; Hand-embroidered collar &amp; chest detailing</li>
-              <li>&bull; Colorfast small-batch botanical &amp; vat dyes</li>
-              <li>&bull; Reinforced interior seam binding</li>
+              {(product.craftHighlights && product.craftHighlights.length > 0
+                ? product.craftHighlights
+                : DEFAULT_CRAFT_HIGHLIGHTS
+              ).map((bullet, idx) => (
+                <li key={`${bullet}-${idx}`}>&bull; {bullet}</li>
+              ))}
             </ul>
           </div>
         )}

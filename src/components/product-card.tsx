@@ -2,9 +2,25 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
-import { MdCheck, MdShoppingBag, MdStar } from "react-icons/md";
-import type { ProductItem } from "@/data/products";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import {
+  MdCheck,
+  MdFavorite,
+  MdFavoriteBorder,
+  MdShoppingBag,
+  MdStar,
+} from "react-icons/md";
+import { useCurrency } from "@/components/currency-provider";
+import { useLanguage } from "@/components/language-provider";
+import {
+  addItemToCart,
+  getCartServerSnapshot,
+  isProductWishlisted,
+  loadCartItems,
+  subscribeCartStore,
+  toggleProductWishlist,
+} from "@/data/cart-store";
+import { getProductHrefSlug, type ProductItem } from "@/data/products";
 
 interface ProductCardProps {
   product: ProductItem;
@@ -12,10 +28,38 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
+  const { t } = useLanguage();
+  const { formatPrice } = useCurrency();
   const [activeSwatch, setActiveSwatch] = useState(0);
   const [isAdded, setIsAdded] = useState(false);
+  const cartItems = useSyncExternalStore(
+    subscribeCartStore,
+    loadCartItems,
+    getCartServerSnapshot,
+  );
+  const isWishlisted = useMemo(
+    () => isProductWishlisted(cartItems, product),
+    [cartItems, product],
+  );
+  const productSlugHref = `/shop/${getProductHrefSlug(product)}`;
+
+  const handleToggleWishlist = () => {
+    const chosenColor = product.swatches?.[activeSwatch]?.name;
+    toggleProductWishlist({
+      product,
+      color: chosenColor,
+      size: product.sizes[0],
+    });
+  };
 
   const handleQuickAdd = () => {
+    const chosenColor = product.swatches?.[activeSwatch]?.name;
+    addItemToCart({
+      product,
+      color: chosenColor,
+      size: product.sizes[0],
+      quantity: 1,
+    });
     setIsAdded(true);
     window.setTimeout(() => {
       setIsAdded(false);
@@ -27,7 +71,7 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
       <article className="group flex flex-col gap-5 rounded-[4px] border border-[#eceff4] bg-surface p-4 sm:flex-row sm:items-center sm:gap-6 sm:p-5">
         {/* Square Studio Image Tile */}
         <Link
-          href={`/shop/${product.id}`}
+          href={productSlugHref}
           className="relative aspect-square w-full shrink-0 overflow-hidden bg-[#eeeeef] sm:w-44 md:w-48"
         >
           <Image
@@ -36,6 +80,10 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
             width={500}
             height={500}
             sizes="(max-width: 640px) 90vw, 200px"
+            unoptimized={
+              product.image.startsWith("blob:") ||
+              product.image.startsWith("/api/media/")
+            }
             className="h-full w-full object-cover object-center transition-transform duration-300 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.03]"
           />
 
@@ -45,7 +93,7 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
                 product.badge === "Hot" ? "bg-[#e81b60]" : "bg-[#f68c74]"
               }`}
             >
-              {product.badge}
+              {product.badge === "Hot" ? t.product.hot : t.product.sale}
             </span>
           )}
         </Link>
@@ -57,7 +105,7 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
           </span>
 
           <h3 className="mt-1 text-[16px] font-medium text-[#2b313b] transition-colors duration-150 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-primary">
-            <Link href={`/shop/${product.id}`}>{product.title}</Link>
+            <Link href={productSlugHref}>{product.title}</Link>
           </h3>
 
           <div
@@ -78,14 +126,16 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
             {product.originalPrice ? (
               <>
                 <span className="text-[#b0b7c3] line-through">
-                  {product.originalPrice}
+                  {formatPrice(product.originalPrice)}
                 </span>
                 <span className="font-medium text-[#242a33]">
-                  {product.price}
+                  {formatPrice(product.price)}
                 </span>
               </>
             ) : (
-              <span className="font-medium text-[#5c6573]">{product.price}</span>
+              <span className="font-medium text-[#5c6573]">
+                {formatPrice(product.price)}
+              </span>
             )}
           </div>
 
@@ -102,13 +152,31 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
               {isAdded ? (
                 <>
                   <MdCheck className="size-3.5" />
-                  <span>Added</span>
+                  <span>{t.product.added}</span>
                 </>
               ) : (
                 <>
                   <MdShoppingBag className="size-3.5" />
-                  <span>Add to Bag</span>
+                  <span>{t.product.addToBag}</span>
                 </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleWishlist}
+              aria-label={
+                isWishlisted
+                  ? `Remove ${product.title} from wishlist`
+                  : `Add ${product.title} to wishlist`
+              }
+              aria-pressed={isWishlisted}
+              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-[#dfe4ed] bg-surface text-[#3d4750] transition-[transform,color,border-color] duration-150 ease-[var(--ease-out)] active:scale-95 [@media(hover:hover)_and_(pointer:fine)]:hover:border-primary [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary"
+            >
+              {isWishlisted ? (
+                <MdFavorite className="size-4 text-[#e81b60]" />
+              ) : (
+                <MdFavoriteBorder className="size-4" />
               )}
             </button>
 
@@ -155,13 +223,17 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
     <article className="group flex flex-col">
       {/* Square Studio Image Tile */}
       <div className="relative aspect-square w-full overflow-hidden bg-[#eeeeef]">
-        <Link href={`/shop/${product.id}`} className="block h-full w-full">
+        <Link href={productSlugHref} className="block h-full w-full">
           <Image
             src={product.image}
             alt={product.title}
             width={700}
             height={700}
             sizes="(max-width: 640px) 46vw, (max-width: 768px) 30vw, (max-width: 1024px) 28vw, 260px"
+            unoptimized={
+              product.image.startsWith("blob:") ||
+              product.image.startsWith("/api/media/")
+            }
             className="h-full w-full object-cover object-center transition-transform duration-300 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.03]"
           />
         </Link>
@@ -173,9 +245,32 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
               product.badge === "Hot" ? "bg-[#e81b60]" : "bg-[#f68c74]"
             }`}
           >
-            {product.badge}
+            {product.badge === "Hot" ? t.product.hot : t.product.sale}
           </span>
         )}
+
+        {/* Top-Right Wishlist Heart Toggle */}
+        <button
+          type="button"
+          onClick={handleToggleWishlist}
+          aria-label={
+            isWishlisted
+              ? `Remove ${product.title} from wishlist`
+              : `Add ${product.title} to wishlist`
+          }
+          aria-pressed={isWishlisted}
+          className={`absolute top-3 right-3 z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-white/95 shadow-xs backdrop-blur-md transition-[transform,opacity,color] duration-150 ease-[var(--ease-out)] active:scale-90 ${
+            isWishlisted
+              ? "text-[#e81b60] opacity-100"
+              : "text-[#4a5260] opacity-100 sm:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:hover:text-[#e81b60]"
+          }`}
+        >
+          {isWishlisted ? (
+            <MdFavorite className="size-4 text-[#e81b60]" />
+          ) : (
+            <MdFavoriteBorder className="size-4" />
+          )}
+        </button>
 
         {/* Subtle Pointer-Hover Quick Add Pill */}
         <button
@@ -191,12 +286,12 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
           {isAdded ? (
             <>
               <MdCheck className="size-3.5" />
-              <span>Added</span>
+              <span>{t.product.added}</span>
             </>
           ) : (
             <>
               <MdShoppingBag className="size-3.5" />
-              <span>Add to Bag</span>
+              <span>{t.product.addToBag}</span>
             </>
           )}
         </button>
@@ -205,7 +300,7 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
       {/* Left-Aligned Product Metadata */}
       <div className="mt-3 flex flex-col items-start text-left">
         <h3 className="line-clamp-1 text-[13px] font-medium text-[#2b313b] transition-colors duration-150 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-primary">
-          <Link href={`/shop/${product.id}`}>{product.title}</Link>
+          <Link href={productSlugHref}>{product.title}</Link>
         </h3>
 
         {/* 5-Star Rating */}
@@ -228,12 +323,14 @@ export function ProductCard({ product, variant = "grid" }: ProductCardProps) {
           {product.originalPrice ? (
             <>
               <span className="text-[#b0b7c3] line-through">
-                {product.originalPrice}
+                {formatPrice(product.originalPrice)}
               </span>
-              <span className="font-medium text-[#242a33]">{product.price}</span>
+              <span className="font-medium text-[#242a33]">
+                {formatPrice(product.price)}
+              </span>
             </>
           ) : (
-            <span className="text-[#9ba3b0]">{product.price}</span>
+            <span className="text-[#9ba3b0]">{formatPrice(product.price)}</span>
           )}
         </div>
 

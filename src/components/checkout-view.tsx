@@ -3,13 +3,26 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   MdCheck,
   MdHelpOutline,
   MdKeyboardArrowDown,
 } from "react-icons/md";
 import type { SelectedMapAddress } from "@/components/delivery-map";
+import {
+  getCartServerSnapshot,
+  isItemInCart,
+  loadCartItems,
+  subscribeCartStore,
+} from "@/data/cart-store";
 
 const DeliveryMap = dynamic(() => import("@/components/delivery-map"), {
   ssr: false,
@@ -72,41 +85,292 @@ function OutlineBagIcon({ className }: { className?: string }) {
   );
 }
 
-export function CheckoutView() {
-  const [email, setEmail] = useState("");
-  const [emailOffers, setEmailOffers] = useState(false);
+interface SavedCheckoutDraft {
+  email?: string;
+  emailOffers?: boolean;
+  country?: string;
+  firstName?: string;
+  lastName?: string;
+  address?: string;
+  apartment?: string;
+  city?: string;
+  regionState?: string;
+  postalCode?: string;
+  phone?: string;
+  saveInfo?: boolean;
+  textOffers?: boolean;
+  shippingMethod?: "standard" | "express";
+  billingMode?: "same" | "different";
+  billingAddress?: string;
+  billingCity?: string;
+  billingPostal?: string;
+  deliveryNote?: string;
+  lat?: number;
+  lng?: number;
+}
 
-  const [country, setCountry] = useState("Ghana");
+const CHECKOUT_DRAFT_KEY = "dsmocks_checkout_draft_v1";
+const SAVED_CHECKOUT_PROFILE_KEY = "dsmocks_saved_checkout_profile_v1";
+let cachedDraftRaw: string | null = null;
+let cachedDraftParsed: SavedCheckoutDraft | null = null;
+
+function subscribeCheckoutDraft() {
+  return () => {};
+}
+
+function getCheckoutDraftServerSnapshot(): SavedCheckoutDraft | null {
+  return null;
+}
+
+function loadCheckoutDraftSnapshot(): SavedCheckoutDraft | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const sessionRaw = window.sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
+    const localRaw = window.localStorage.getItem(SAVED_CHECKOUT_PROFILE_KEY);
+    const combinedKey = `${sessionRaw ?? ""}::${localRaw ?? ""}`;
+    if (combinedKey === cachedDraftRaw) return cachedDraftParsed;
+    cachedDraftRaw = combinedKey;
+
+    const sessionParsed = sessionRaw
+      ? (JSON.parse(sessionRaw) as SavedCheckoutDraft)
+      : null;
+    const localParsed = localRaw
+      ? (JSON.parse(localRaw) as SavedCheckoutDraft)
+      : null;
+
+    if (!sessionParsed && !localParsed) {
+      cachedDraftParsed = null;
+      return null;
+    }
+
+    cachedDraftParsed = {
+      ...(localParsed ?? {}),
+      ...(sessionParsed ?? {}),
+      saveInfo:
+        typeof sessionParsed?.saveInfo === "boolean"
+          ? sessionParsed.saveInfo
+          : Boolean(localParsed),
+    };
+    return cachedDraftParsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedCheckoutProfile(profile: SavedCheckoutDraft | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!profile) {
+      window.localStorage.removeItem(SAVED_CHECKOUT_PROFILE_KEY);
+      return;
+    }
+    window.localStorage.setItem(
+      SAVED_CHECKOUT_PROFILE_KEY,
+      JSON.stringify(profile),
+    );
+  } catch {
+    // Ignore localStorage quota/permission errors
+  }
+}
+
+export function CheckoutView() {
+  const savedDraft = useSyncExternalStore(
+    subscribeCheckoutDraft,
+    loadCheckoutDraftSnapshot,
+    getCheckoutDraftServerSnapshot,
+  );
+
+  return (
+    <CheckoutViewForm
+      key={savedDraft ? "restored-draft" : "fresh-checkout"}
+      initialDraft={savedDraft}
+    />
+  );
+}
+
+function CheckoutViewForm({
+  initialDraft,
+}: {
+  initialDraft: SavedCheckoutDraft | null;
+}) {
+  const cartItems = useSyncExternalStore(
+    subscribeCartStore,
+    loadCartItems,
+    getCartServerSnapshot,
+  );
+  const checkoutItems = useMemo(() => {
+    const activeCartItems = cartItems.filter(isItemInCart);
+    const selected = activeCartItems.filter((item) => item.selected);
+    if (selected.length > 0) return selected;
+    if (activeCartItems.length > 0) return [activeCartItems[0]];
+    return [
+      {
+        id: "fallback-batakari",
+        productId: "midnight-woven-batakari",
+        tag: "HERITAGE",
+        title: "Midnight Woven Batakari",
+        image: "/imgs/products/p-3.jpg",
+        color: "Indigo" as const,
+        size: "L" as const,
+        unitPrice: 77.98,
+        quantity: 1,
+        selected: true,
+        saved: false,
+      },
+    ];
+  }, [cartItems]);
+  const [email, setEmail] = useState(() => initialDraft?.email ?? "");
+  const [emailOffers, setEmailOffers] = useState(
+    () => Boolean(initialDraft?.emailOffers),
+  );
+
+  const [country, setCountry] = useState(
+    () => initialDraft?.country ?? "Ghana",
+  );
   const [detectedCountry, setDetectedCountry] = useState<string | null>(null);
   const [detectedRegion, setDetectedRegion] = useState<string | null>(null);
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [address, setAddress] = useState("");
-  const [apartment, setApartment] = useState("");
-  const [city, setCity] = useState("");
-  const [regionState, setRegionState] = useState("");
-  const [postalCode, setPostalCode] = useState("");
-  const [phone, setPhone] = useState("");
+  const [firstName, setFirstName] = useState(
+    () => initialDraft?.firstName ?? "",
+  );
+  const [lastName, setLastName] = useState(() => initialDraft?.lastName ?? "");
+  const [address, setAddress] = useState(() => initialDraft?.address ?? "");
+  const [apartment, setApartment] = useState(
+    () => initialDraft?.apartment ?? "",
+  );
+  const [city, setCity] = useState(() => initialDraft?.city ?? "");
+  const [regionState, setRegionState] = useState(
+    () => initialDraft?.regionState ?? "",
+  );
+  const [postalCode, setPostalCode] = useState(
+    () => initialDraft?.postalCode ?? "",
+  );
+  const [phone, setPhone] = useState(() => initialDraft?.phone ?? "");
+  const [authUser, setAuthUser] = useState<{
+    id: string;
+    fullName: string;
+    email: string;
+    phone: string;
+  } | null>(null);
 
-  const [saveInfo, setSaveInfo] = useState(false);
-  const [textOffers, setTextOffers] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            authenticated?: boolean;
+            user?: {
+              id: string;
+              fullName: string;
+              email: string;
+              phone: string;
+            } | null;
+          } | null,
+        ) => {
+          if (cancelled || !payload?.authenticated || !payload.user) return;
+          const user = payload.user;
+          setAuthUser(user);
+          setEmail((prev) => (prev.trim() ? prev : user.email));
+          const nameParts = user.fullName.trim().split(/\s+/).filter(Boolean);
+          const inferredFirst = nameParts[0] || "";
+          const inferredLast = nameParts.slice(1).join(" ");
+          if (inferredFirst) {
+            setFirstName((prev) => (prev.trim() ? prev : inferredFirst));
+          }
+          if (inferredLast) {
+            setLastName((prev) => (prev.trim() ? prev : inferredLast));
+          }
+          if (user.phone?.trim()) {
+            setPhone((prev) => (prev.trim() ? prev : user.phone.trim()));
+          }
+        },
+      )
+      .catch(() => {
+        // Ignore network errors silently on checkout
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const [saveInfo, setSaveInfo] = useState(() => Boolean(initialDraft?.saveInfo));
+  const [textOffers, setTextOffers] = useState(
+    () => Boolean(initialDraft?.textOffers),
+  );
 
   const [shippingMethod, setShippingMethod] = useState<"standard" | "express">(
-    "standard",
+    () => initialDraft?.shippingMethod ?? "standard",
   );
-  const [billingMode, setBillingMode] = useState<"same" | "different">("same");
-  const [billingAddress, setBillingAddress] = useState("");
-  const [billingCity, setBillingCity] = useState("");
-  const [billingPostal, setBillingPostal] = useState("");
+  const [billingMode, setBillingMode] = useState<"same" | "different">(
+    () => initialDraft?.billingMode ?? "same",
+  );
+  const [billingAddress, setBillingAddress] = useState(
+    () => initialDraft?.billingAddress ?? "",
+  );
+  const [billingCity, setBillingCity] = useState(
+    () => initialDraft?.billingCity ?? "",
+  );
+  const [billingPostal, setBillingPostal] = useState(
+    () => initialDraft?.billingPostal ?? "",
+  );
 
-  const [isNoteOpen, setIsNoteOpen] = useState(false);
-  const [deliveryNote, setDeliveryNote] = useState("");
+  const [isNoteOpen, setIsNoteOpen] = useState(() =>
+    Boolean(initialDraft?.deliveryNote),
+  );
+  const [deliveryNote, setDeliveryNote] = useState(
+    () => initialDraft?.deliveryNote ?? "",
+  );
 
   const [activeTooltip, setActiveTooltip] = useState<"email" | "phone" | null>(
     null,
   );
   const [showValidationHint, setShowValidationHint] = useState(false);
-  const [orderPlaced, setOrderPlaced] = useState(false);
+  const [deliveryCoords, setDeliveryCoords] = useState<{
+    lat: number;
+    lng: number;
+  }>(() => ({
+    lat: typeof initialDraft?.lat === "number" ? initialDraft.lat : 5.6037,
+    lng: typeof initialDraft?.lng === "number" ? initialDraft.lng : -0.187,
+  }));
+  const [isRedirectingPaystack, setIsRedirectingPaystack] = useState(false);
+  const [paystackError, setPaystackError] = useState<string | null>(null);
+  const [deliveryRegions, setDeliveryRegions] = useState<
+    Array<{
+      id: string;
+      region: string;
+      fee: number;
+      estimatedTime: string;
+      active: boolean;
+    }>
+  >([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/delivery", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            regions?: Array<{
+              id: string;
+              region: string;
+              fee: number;
+              estimatedTime: string;
+              active: boolean;
+            }>;
+          } | null,
+        ) => {
+          if (!cancelled && Array.isArray(payload?.regions)) {
+            setDeliveryRegions(payload.regions.filter((r) => r.active));
+          }
+        },
+      )
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const firstNameRef = useRef<HTMLInputElement>(null);
@@ -121,18 +385,49 @@ export function CheckoutView() {
     email.trim().includes("@") &&
     firstName.trim().length > 0 &&
     lastName.trim().length > 0 &&
+    phone.trim().length >= 7 &&
     hasAddressForShipping &&
     (billingMode === "same" ||
       (billingAddress.trim().length > 0 && billingCity.trim().length > 0));
 
-  const subtotal = 77.98;
+  const subtotal = useMemo(
+    () =>
+      Number(
+        checkoutItems
+          .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+          .toFixed(2),
+      ),
+    [checkoutItems],
+  );
+  const matchedDeliveryRegion = useMemo(() => {
+    if (deliveryRegions.length === 0) return null;
+    const targetRegion = regionState.trim().toLowerCase();
+    const targetCity = city.trim().toLowerCase();
+    if (targetRegion) {
+      const exact = deliveryRegions.find(
+        (r) =>
+          targetRegion.includes(r.region.toLowerCase()) ||
+          r.region.toLowerCase().includes(targetRegion),
+      );
+      if (exact) return exact;
+    }
+    if (targetCity) {
+      const byCity = deliveryRegions.find((r) =>
+        targetCity.includes(r.region.toLowerCase()),
+      );
+      if (byCity) return byCity;
+    }
+    return null;
+  }, [deliveryRegions, regionState, city]);
+
   const shippingCost = useMemo(() => {
     if (!hasAddressForShipping) return null;
+    if (matchedDeliveryRegion) return matchedDeliveryRegion.fee;
     return shippingMethod === "express" ? 12.0 : 0.0;
-  }, [hasAddressForShipping, shippingMethod]);
+  }, [hasAddressForShipping, matchedDeliveryRegion, shippingMethod]);
 
   const taxes = 0.0;
-  const total = subtotal + (shippingCost ?? 0) + taxes;
+  const total = Number((subtotal + (shippingCost ?? 0) + taxes).toFixed(2));
 
   const countryOptions = useMemo(() => {
     const base = Object.keys(REGIONS_BY_COUNTRY);
@@ -152,6 +447,12 @@ export function CheckoutView() {
 
   const handleMapAddressSelect = useCallback(
     (selection: SelectedMapAddress) => {
+      if (
+        typeof selection.lat === "number" &&
+        typeof selection.lng === "number"
+      ) {
+        setDeliveryCoords({ lat: selection.lat, lng: selection.lng });
+      }
       if (selection.address) {
         setAddress(selection.address);
       }
@@ -199,7 +500,58 @@ export function CheckoutView() {
     [country],
   );
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Keep saved checkout profile synced in localStorage whenever "Save this information for next time" is checked
+  useEffect(() => {
+    if (!saveInfo) {
+      writeSavedCheckoutProfile(null);
+      return;
+    }
+    writeSavedCheckoutProfile({
+      email: email.trim(),
+      emailOffers,
+      country,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      address: address.trim(),
+      apartment: apartment.trim(),
+      city: city.trim(),
+      regionState,
+      postalCode: postalCode.trim(),
+      phone: phone.trim(),
+      saveInfo: true,
+      textOffers,
+      shippingMethod,
+      billingMode,
+      billingAddress: billingAddress.trim(),
+      billingCity: billingCity.trim(),
+      billingPostal: billingPostal.trim(),
+      lat: deliveryCoords.lat,
+      lng: deliveryCoords.lng,
+    });
+  }, [
+    saveInfo,
+    email,
+    emailOffers,
+    country,
+    firstName,
+    lastName,
+    address,
+    apartment,
+    city,
+    regionState,
+    postalCode,
+    phone,
+    textOffers,
+    shippingMethod,
+    billingMode,
+    billingAddress,
+    billingCity,
+    billingPostal,
+    deliveryCoords.lat,
+    deliveryCoords.lng,
+  ]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isFormComplete) {
       setShowValidationHint(true);
@@ -218,7 +570,108 @@ export function CheckoutView() {
     }
 
     setShowValidationHint(false);
-    setOrderPlaced(true);
+    setPaystackError(null);
+    setIsRedirectingPaystack(true);
+
+    // Save checkout draft in sessionStorage so returning from Paystack preserves every field
+    const draftPayload: SavedCheckoutDraft = {
+      email: email.trim(),
+      emailOffers,
+      country,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      address: address.trim(),
+      apartment: apartment.trim(),
+      city: city.trim(),
+      regionState,
+      postalCode: postalCode.trim(),
+      phone: phone.trim(),
+      saveInfo,
+      textOffers,
+      shippingMethod,
+      billingMode,
+      billingAddress: billingAddress.trim(),
+      billingCity: billingCity.trim(),
+      billingPostal: billingPostal.trim(),
+      deliveryNote: deliveryNote.trim(),
+      lat: deliveryCoords.lat,
+      lng: deliveryCoords.lng,
+    };
+
+    try {
+      window.sessionStorage.setItem(
+        CHECKOUT_DRAFT_KEY,
+        JSON.stringify(draftPayload),
+      );
+    } catch {
+      // Ignore sessionStorage errors
+    }
+
+    if (saveInfo) {
+      writeSavedCheckoutProfile({
+        ...draftPayload,
+        deliveryNote: undefined,
+      });
+    } else {
+      writeSavedCheckoutProfile(null);
+    }
+
+    try {
+      const response = await fetch("/api/paystack/initialize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          phone: phone.trim(),
+          address: address.trim(),
+          apartment: apartment.trim(),
+          city: city.trim(),
+          region: regionState,
+          country,
+          postalCode: postalCode.trim(),
+          deliveryLat: deliveryCoords.lat,
+          deliveryLng: deliveryCoords.lng,
+          deliveryNote: deliveryNote.trim(),
+          shippingMethod,
+          subtotal,
+          shippingFee: shippingCost ?? 0,
+          total,
+          items: checkoutItems.map((item) => ({
+            productId: item.productId,
+            title: item.title,
+            image: item.image,
+            size: item.size,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+          })),
+        }),
+      });
+
+      const payload = (await response.json()) as {
+        ok?: boolean;
+        authorizationUrl?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.ok || !payload.authorizationUrl) {
+        setPaystackError(
+          payload.error ||
+            "Could not open Paystack Payment Screen. Please verify your internet connection and try again.",
+        );
+        setIsRedirectingPaystack(false);
+        return;
+      }
+
+      // Redirect directly to Paystack's Hosted Payment Screen
+      window.location.assign(payload.authorizationUrl);
+    } catch {
+      setPaystackError(
+        "Unable to reach the Paystack gateway right now. Please try again.",
+      );
+      setIsRedirectingPaystack(false);
+    }
   };
 
   return (
@@ -261,18 +714,13 @@ export function CheckoutView() {
             className="flex w-full max-w-[580px] flex-col justify-between px-6 pt-8 pb-10 sm:px-10 lg:py-10 lg:pr-11 lg:pl-10"
           >
             <div>
-              {orderPlaced && (
+              {paystackError && (
                 <div
-                  role="status"
-                  className="mb-7 rounded-[4px] border border-[#34a874]/45 bg-[#eefaf4] p-4 text-[13px] text-[#1b6e47]"
+                  role="alert"
+                  className="mb-7 rounded-[4px] border border-[#f8caca] bg-[#fff5f5] p-4 text-[13px] text-[#b91c1c]"
                 >
-                  <p className="font-semibold">
-                    Order #DSM-20264 ready for Paystack authorization
-                  </p>
-                  <p className="mt-1 text-[12.5px] text-[#238155]">
-                    Confirmation details have been prepared for{" "}
-                    <span className="font-mono font-medium">{email}</span>.
-                  </p>
+                  <p className="font-semibold">Payment initialization error</p>
+                  <p className="mt-1 text-[12.5px]">{paystackError}</p>
                 </div>
               )}
 
@@ -285,12 +733,14 @@ export function CheckoutView() {
                   >
                     Contact
                   </h1>
-                  <Link
-                    href="/login"
-                    className="text-[13px] font-medium text-primary underline underline-offset-3 transition-opacity duration-150 hover:opacity-80"
-                  >
-                    Sign in
-                  </Link>
+                  {!authUser && (
+                    <Link
+                      href="/login"
+                      className="text-[13px] font-medium text-primary underline underline-offset-3 transition-opacity duration-150 hover:opacity-80"
+                    >
+                      Sign in
+                    </Link>
+                  )}
                 </div>
 
                 {/* Email Input with ? Help Icon */}
@@ -510,11 +960,16 @@ export function CheckoutView() {
                   <div className="relative">
                     <input
                       type="tel"
+                      required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="Phone"
+                      placeholder="020 000 0000"
                       aria-label="Phone"
-                      className="h-12 w-full rounded-[3px] border border-[#d6dce6] bg-surface pr-10 pl-3.5 text-[13.5px] text-[#141820] placeholder:text-[#7c8594] transition-[border-color,box-shadow] duration-150 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                      className={`h-12 w-full rounded-[3px] border bg-surface pr-10 pl-3.5 text-[13.5px] text-[#141820] placeholder:text-[#7c8594] transition-[border-color,box-shadow] duration-150 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none ${
+                        showValidationHint && phone.trim().length < 7
+                          ? "border-[#d9383a]"
+                          : "border-[#d6dce6]"
+                      }`}
                     />
 
                     <button
@@ -598,8 +1053,27 @@ export function CheckoutView() {
 
                 {!hasAddressForShipping ? (
                   <p className="mt-2.5 text-[13px] text-[#6d7685]">
-                    Enter your address to see available shipping methods.
+                    Enter your address and region to see your delivery fee.
                   </p>
+                ) : matchedDeliveryRegion ? (
+                  <div className="mt-3 flex items-center justify-between rounded-[4px] border border-primary bg-primary/[0.04] px-4 py-3.5 text-[13px]">
+                    <span className="flex items-center gap-3">
+                      <span className="size-4 shrink-0 rounded-full border-[5px] border-primary bg-white" />
+                      <span>
+                        <strong className="font-medium text-[#141820]">
+                          {matchedDeliveryRegion.region} Delivery
+                        </strong>
+                        <span className="block text-[12px] text-[#6d7685]">
+                          {matchedDeliveryRegion.estimatedTime}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="font-mono text-[12.5px] font-semibold text-[#141820] tabular-nums">
+                      {matchedDeliveryRegion.fee === 0
+                        ? "Free"
+                        : `GHS ${matchedDeliveryRegion.fee.toFixed(2)}`}
+                    </span>
+                  </div>
                 ) : (
                   <div
                     role="radiogroup"
@@ -855,13 +1329,16 @@ export function CheckoutView() {
               <div className="mt-6">
                 <button
                   type="submit"
-                  className={`inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-[3px] text-[14.5px] font-semibold text-primary-foreground transition-[transform,background-color,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.99] ${
+                  disabled={isRedirectingPaystack}
+                  className={`inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-[3px] text-[14.5px] font-semibold text-primary-foreground transition-[transform,background-color,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.99] disabled:cursor-wait disabled:opacity-75 ${
                     isFormComplete
                       ? "bg-primary [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#054aa3]"
                       : "bg-primary/55 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-primary/70"
                   }`}
                 >
-                  Pay now
+                  {isRedirectingPaystack
+                    ? "Redirecting to Paystack..."
+                    : "Pay now"}
                 </button>
 
                 {!isFormComplete && (
@@ -875,29 +1352,33 @@ export function CheckoutView() {
             {/* Bottom Compact Checkout Policies */}
             <footer className="mt-12 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#eceff4] pt-4 text-[12px] text-[#5c6574]">
               <Link
-                href="#privacy"
-                onClick={(e) => e.preventDefault()}
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="underline underline-offset-3 transition-colors duration-150 hover:text-primary"
               >
                 Privacy policy
               </Link>
               <Link
-                href="#refund"
-                onClick={(e) => e.preventDefault()}
+                href="/refund-policy"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="underline underline-offset-3 transition-colors duration-150 hover:text-primary"
               >
                 Refund policy
               </Link>
               <Link
-                href="#terms"
-                onClick={(e) => e.preventDefault()}
+                href="/terms"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="underline underline-offset-3 transition-colors duration-150 hover:text-primary"
               >
                 Terms of service
               </Link>
               <Link
-                href="#contact"
-                onClick={(e) => e.preventDefault()}
+                href="/contact"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="underline underline-offset-3 transition-colors duration-150 hover:text-primary"
               >
                 Contact
@@ -913,41 +1394,52 @@ export function CheckoutView() {
         >
           <div className="w-full max-w-[460px] px-6 py-8 sm:px-10 lg:py-10 lg:pr-10 lg:pl-11">
             <div className="lg:sticky lg:top-10">
-              {/* Line Item Row */}
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5">
-                  <div className="relative shrink-0">
-                    <div className="size-16 overflow-hidden rounded-[3px] border border-[#dfe4ed] bg-[#eeeeef]">
-                      <Image
-                        src="/imgs/products/p-3.jpg"
-                        alt="Midnight Woven Batakari"
-                        width={140}
-                        height={140}
-                        sizes="64px"
-                        className="h-full w-full object-cover object-center"
-                      />
+              {/* Line Item Rows from Active Bag */}
+              <div className="flex flex-col gap-4">
+                {checkoutItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <div className="relative shrink-0">
+                        <div className="size-16 overflow-hidden rounded-[3px] border border-[#dfe4ed] bg-[#eeeeef]">
+                          <Image
+                            src={item.image}
+                            alt={item.title}
+                            width={140}
+                            height={140}
+                            sizes="64px"
+                            unoptimized={
+                              item.image.startsWith("blob:") ||
+                              item.image.startsWith("/api/media/")
+                            }
+                            className="h-full w-full object-cover object-center"
+                          />
+                        </div>
+                        <span
+                          aria-label={`Quantity ${item.quantity}`}
+                          className="absolute -top-2 -right-2 inline-flex size-5 items-center justify-center rounded-[3px] bg-[#666d78] font-mono text-[11px] font-semibold text-white shadow-xs"
+                        >
+                          {item.quantity}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col">
+                        <span className="line-clamp-1 text-[13px] font-medium tracking-[0.01em] text-[#141820] uppercase">
+                          {item.title}
+                        </span>
+                        <span className="mt-0.5 text-[12px] text-[#6d7685]">
+                          {item.size}-{item.color}
+                        </span>
+                      </div>
                     </div>
-                    <span
-                      aria-label="Quantity 1"
-                      className="absolute -top-2 -right-2 inline-flex size-5 items-center justify-center rounded-[3px] bg-[#666d78] font-mono text-[11px] font-semibold text-white shadow-xs"
-                    >
-                      1
+
+                    <span className="shrink-0 font-mono text-[13.5px] font-medium text-[#141820] tabular-nums">
+                      £{(item.unitPrice * item.quantity).toFixed(2)}
                     </span>
                   </div>
-
-                  <div className="flex flex-col">
-                    <span className="text-[13px] font-medium tracking-[0.01em] text-[#141820] uppercase">
-                      MIDNIGHT WOVEN BATAKARI
-                    </span>
-                    <span className="mt-0.5 text-[12px] text-[#6d7685]">
-                      L-Indigo
-                    </span>
-                  </div>
-                </div>
-
-                <span className="shrink-0 font-mono text-[13.5px] font-medium text-[#141820] tabular-nums">
-                  £{subtotal.toFixed(2)}
-                </span>
+                ))}
               </div>
 
               {/* Cost Breakdown */}

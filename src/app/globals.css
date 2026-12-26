@@ -19,7 +19,7 @@
   --color-icon-muted: var(--icon-muted);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --font-serif: var(--font-instrument-serif), Georgia, serif;
+  --font-serif: var(--font-plus-jakarta-sans), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-ibm-plex-mono), ui-monospace, monospace;
 }

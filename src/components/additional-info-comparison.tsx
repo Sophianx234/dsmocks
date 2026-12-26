@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { DETAIL_COLOR_OPTIONS, DETAIL_SIZES } from "@/data/product-details";
+import {
+  DEFAULT_CARE_BULLETS,
+  DEFAULT_DETAILS_BULLETS,
+  DETAIL_COLOR_OPTIONS,
+  DETAIL_SIZES,
+  getDefaultSizeAndFitBullets,
+} from "@/data/product-details";
 import type { ProductItem } from "@/data/products";
 
 type SpecSubTab = "DETAILS" | "SIZE & FIT" | "CARE";
@@ -139,46 +145,62 @@ export function AdditionalInfoComparison({
   }, [isInfoOpen]);
 
   const ourPrice = product.numericPrice;
-  const boutiquePrice = Math.round(ourPrice * 2.85);
-  const importPrice = Math.round(ourPrice * 5.6);
-  const couturePrice = Math.round(ourPrice * 8.4);
+  const customCompare = product.beyondCompare;
+  const boutiquePrice =
+    customCompare?.boutiquePrice && customCompare.boutiquePrice > 0
+      ? customCompare.boutiquePrice
+      : Math.round(ourPrice * 2.85);
+  const importPrice =
+    customCompare?.importPrice && customCompare.importPrice > 0
+      ? customCompare.importPrice
+      : Math.round(ourPrice * 5.6);
+  const couturePrice =
+    customCompare?.couturePrice && customCompare.couturePrice > 0
+      ? customCompare.couturePrice
+      : Math.round(ourPrice * 8.4);
+  const freeShippingEnabled = customCompare?.freeShipping ?? true;
+  const returnWindowDays = customCompare?.returnWindowDays ?? 365;
 
-  const boutiqueSavings = Math.round(
-    ((boutiquePrice - ourPrice) / boutiquePrice) * 100,
+  const boutiqueSavings = Math.max(
+    0,
+    Math.round(((boutiquePrice - ourPrice) / boutiquePrice) * 100),
   );
-  const importSavings = Math.round(
-    ((importPrice - ourPrice) / importPrice) * 100,
+  const importSavings = Math.max(
+    0,
+    Math.round(((importPrice - ourPrice) / importPrice) * 100),
   );
-  const coutureSavings = Math.round(
-    ((couturePrice - ourPrice) / couturePrice) * 100,
+  const coutureSavings = Math.max(
+    0,
+    Math.round(((couturePrice - ourPrice) / couturePrice) * 100),
   );
+
+  const effectiveSizes =
+    product.detailSizes && product.detailSizes.length > 0
+      ? product.detailSizes
+      : DETAIL_SIZES;
+  const effectiveColorNames =
+    product.detailColors && product.detailColors.length > 0
+      ? product.detailColors.map((c) => c.name)
+      : DETAIL_COLOR_OPTIONS.map((c) => c.name);
 
   const bulletsByTab: Record<SpecSubTab, readonly string[]> = {
-    DETAILS: [
-      "Crafted from 100% hand-spun northern strip-weave cotton (fugu)",
-      "Breathable unlined construction with bound whip-stitched strip seams",
-      "Hand-worked geometric neckline and chest panel embroidery",
-      "Small-batch colorfast indigo vat and natural earth pigment dyes",
-      "Reinforced side-seam finishing built for lifelong drape and structure",
-      "The four-inch cotton strips used for this piece are hand-loomed by artisan weaving cooperatives — supporting fair direct-to-weaver wages, low-water vat dyeing, and zero synthetic fiber blends",
-      "Tailored in ethical small-batch ateliers dedicated to generational craft preservation and safe working conditions across every stage of the supply chain",
-      "Made with care in Tamale & Bolgatanga, Ghana",
-    ],
-    "SIZE & FIT": [
-      `Tailored heritage silhouette proportioned for ${product.category.toLowerCase()}`,
-      `Offered in standard sizes ${DETAIL_SIZES.join(", ")}`,
-      `Available weave colorways: ${DETAIL_COLOR_OPTIONS.map((c) => c.name).join(", ")}`,
-      "Zero-stretch handwoven cotton relaxes subtly to your shoulders over wear",
-      "If styling over layers or between two sizes, we recommend sizing up",
-      `Catalog reference SKU: ${sku}`,
-    ],
-    CARE: [
-      "Cold gentle hand wash separately with mild pH-neutral soap, or dry clean",
-      "Do not bleach, soak overnight, or wring hand-embroidered chest panels",
-      "Reshape garment while damp and hang dry in shade out of direct sun",
-      "Warm steam or press on the reverse side using a clean cotton press cloth",
-      "Store folded or on wide contoured wooden hangers to maintain shoulder line",
-    ],
+    DETAILS:
+      product.detailsBullets && product.detailsBullets.length > 0
+        ? product.detailsBullets
+        : DEFAULT_DETAILS_BULLETS,
+    "SIZE & FIT":
+      product.sizeAndFitBullets && product.sizeAndFitBullets.length > 0
+        ? product.sizeAndFitBullets
+        : getDefaultSizeAndFitBullets(
+            product.category,
+            effectiveSizes,
+            effectiveColorNames,
+            sku,
+          ),
+    CARE:
+      product.careBullets && product.careBullets.length > 0
+        ? product.careBullets
+        : DEFAULT_CARE_BULLETS,
   };
 
   return (
@@ -369,10 +391,14 @@ export function AdditionalInfoComparison({
                     STRIP COTTON
                   </th>
                   <td className="bg-primary/[0.055] px-2 py-5">
-                    <span
-                      aria-label="Included"
-                      className="mx-auto block size-3.5 rounded-full bg-primary"
-                    />
+                    {freeShippingEnabled ? (
+                      <span
+                        aria-label="Included"
+                        className="mx-auto block size-3.5 rounded-full bg-primary"
+                      />
+                    ) : (
+                      <CrossMarkIcon className="mx-auto size-3.5 text-[#181d25]" />
+                    )}
                   </td>
                   <td className="px-2 py-5">
                     <CrossMarkIcon className="mx-auto size-3.5 text-[#181d25]" />
@@ -394,10 +420,14 @@ export function AdditionalInfoComparison({
                     FREE SHIPPING
                   </th>
                   <td className="bg-primary/[0.055] px-2 py-5">
-                    <span
-                      aria-label="Included"
-                      className="mx-auto block size-3.5 rounded-full bg-primary"
-                    />
+                    {freeShippingEnabled ? (
+                      <span
+                        aria-label="Included"
+                        className="mx-auto block size-3.5 rounded-full bg-primary"
+                      />
+                    ) : (
+                      <CrossMarkIcon className="mx-auto size-3.5 text-[#181d25]" />
+                    )}
                   </td>
                   <td className="px-2 py-5">
                     <CrossMarkIcon className="mx-auto size-3.5 text-[#181d25]" />
@@ -425,7 +455,7 @@ export function AdditionalInfoComparison({
                     FREE RETURNS
                   </th>
                   <td className="rounded-b-[3px] bg-primary/[0.055] px-2 py-5 font-mono font-medium text-[#181d25]">
-                    365 days
+                    {returnWindowDays} days
                   </td>
                   <td className="px-2 py-5 font-mono">30 days</td>
                   <td className="px-2 py-5 font-mono">15 days</td>

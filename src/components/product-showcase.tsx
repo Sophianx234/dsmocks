@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useLanguage } from "@/components/language-provider";
 import { ProductCard } from "@/components/product-card";
 import {
   CATALOG_PRODUCTS,
@@ -32,9 +33,15 @@ function getProductsForTab(tab: FilterTab): readonly ProductItem[] {
 }
 
 export function ProductShowcase() {
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<FilterTab>("Best Seller");
 
   const visibleItems = getProductsForTab(activeTab);
+  const tabLabels: Record<FilterTab, string> = {
+    "Best Seller": t.showcase.bestSeller,
+    "New Arrivals": t.showcase.newArrivals,
+    "Most Popular": t.showcase.mostPopular,
+  };
 
   return (
     <section
@@ -62,7 +69,7 @@ export function ProductShowcase() {
                   : "font-normal text-[#b0b7c3] [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground"
               }`}
             >
-              {tab}
+              {tabLabels[tab]}
             </button>
           );
         })}
@@ -81,7 +88,7 @@ export function ProductShowcase() {
           href="/shop"
           className="border-b-[1.5px] border-[#1f242d] pb-1 text-[11px] font-bold tracking-[0.14em] text-[#1f242d] uppercase transition-[color,border-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:border-primary focus-visible:text-primary focus-visible:outline-none [@media(hover:hover)_and_(pointer:fine)]:hover:border-primary [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary"
         >
-          DISCOVER MORE
+          {t.showcase.discoverMore}
         </Link>
       </div>
     </section>

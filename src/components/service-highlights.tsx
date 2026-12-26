@@ -1,4 +1,7 @@
+"use client";
+
 import { Fragment } from "react";
+import { useLanguage } from "@/components/language-provider";
 
 function FreeShippingIcon({ className }: { className?: string }) {
   return (
@@ -151,32 +154,33 @@ function MoneyReturnIcon({ className }: { className?: string }) {
   );
 }
 
-const HIGHLIGHTS = [
-  {
-    title: "Free Shipping",
-    description: "Complimentary delivery on all handwoven smocks and sets",
-    Icon: FreeShippingIcon,
-  },
-  {
-    title: "Support 24/7",
-    description: "Dedicated sizing and order assistance around the clock",
-    Icon: Support24Icon,
-  },
-  {
-    title: "Money Return",
-    description: "Hassle-free 30-day returns with a full refund guarantee",
-    Icon: MoneyReturnIcon,
-  },
-] as const;
-
 export function ServiceHighlights() {
+  const { t } = useLanguage();
+  const highlights = [
+    {
+      title: t.services.freeShippingTitle,
+      description: t.services.freeShippingDesc,
+      Icon: FreeShippingIcon,
+    },
+    {
+      title: t.services.supportTitle,
+      description: t.services.supportDesc,
+      Icon: Support24Icon,
+    },
+    {
+      title: t.services.returnTitle,
+      description: t.services.returnDesc,
+      Icon: MoneyReturnIcon,
+    },
+  ] as const;
+
   return (
     <section
       aria-label="Store guarantees"
       className="mx-auto w-full max-w-[980px] py-8 sm:py-12"
     >
       <div className="flex flex-col items-center gap-8 md:flex-row md:items-center md:justify-between md:gap-0">
-        {HIGHLIGHTS.map(({ title, description, Icon }, index) => (
+        {highlights.map(({ title, description, Icon }, index) => (
           <Fragment key={title}>
             <div className="group flex flex-1 flex-col items-center px-4 text-center sm:px-6">
               <Icon className="size-11 text-[#1c2026] transition-colors duration-150 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-primary" />
@@ -188,7 +192,7 @@ export function ServiceHighlights() {
               </p>
             </div>
 
-            {index < HIGHLIGHTS.length - 1 && (
+            {index < highlights.length - 1 && (
               <div
                 aria-hidden="true"
                 className="hidden h-11 w-px shrink-0 bg-[#dfe3eb] md:block"

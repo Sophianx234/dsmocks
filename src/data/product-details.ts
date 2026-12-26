@@ -121,7 +121,56 @@ export const RATING_DISTRIBUTION = [
   { stars: 1, percent: 3 },
 ] as const;
 
+export const DEFAULT_DESCRIPTION_HEADLINE =
+  "Woven strip by strip on traditional northern handlooms.";
+
+export const DEFAULT_CRAFT_HIGHLIGHTS: readonly string[] = [
+  "100% hand-loomed northern strip-weave cotton",
+  "Hand-embroidered collar & chest detailing",
+  "Colorfast small-batch botanical & vat dyes",
+  "Reinforced interior seam binding",
+];
+
+export const DEFAULT_DETAILS_BULLETS: readonly string[] = [
+  "Crafted from 100% hand-spun northern strip-weave cotton (fugu)",
+  "Breathable unlined construction with bound whip-stitched strip seams",
+  "Hand-worked geometric neckline and chest panel embroidery",
+  "Small-batch colorfast indigo vat and natural earth pigment dyes",
+  "Reinforced side-seam finishing built for lifelong drape and structure",
+  "The four-inch cotton strips used for this piece are hand-loomed by artisan weaving cooperatives — supporting fair direct-to-weaver wages, low-water vat dyeing, and zero synthetic fiber blends",
+  "Tailored in ethical small-batch ateliers dedicated to generational craft preservation and safe working conditions across every stage of the supply chain",
+  "Made with care in Tamale & Bolgatanga, Ghana",
+];
+
+export const DEFAULT_CARE_BULLETS: readonly string[] = [
+  "Cold gentle hand wash separately with mild pH-neutral soap, or dry clean",
+  "Do not bleach, soak overnight, or wring hand-embroidered chest panels",
+  "Reshape garment while damp and hang dry in shade out of direct sun",
+  "Warm steam or press on the reverse side using a clean cotton press cloth",
+  "Store folded or on wide contoured wooden hangers to maintain shoulder line",
+];
+
+export function getDefaultSizeAndFitBullets(
+  category: string,
+  sizes: readonly string[],
+  colorNames: readonly string[],
+  sku: string,
+): string[] {
+  return [
+    `Tailored heritage silhouette proportioned for ${category.toLowerCase()}`,
+    `Offered in standard sizes ${sizes.join(", ")}`,
+    `Available weave colorways: ${colorNames.join(", ")}`,
+    "Zero-stretch handwoven cotton relaxes subtly to your shoulders over wear",
+    "If styling over layers or between two sizes, we recommend sizing up",
+    `Catalog reference SKU: ${sku}`,
+  ];
+}
+
 export function getProductGallery(product: ProductItem): string[] {
+  if (product.gallery && product.gallery.length > 0) {
+    return [...product.gallery];
+  }
+
   const sameCategory = CATALOG_PRODUCTS.filter(
     (item) => item.category === product.category && item.id !== product.id,
   ).map((item) => item.image);
@@ -142,6 +191,7 @@ export function getProductGallery(product: ProductItem): string[] {
 }
 
 export function getProductSku(product: ProductItem): string {
+  if (product.sku?.trim()) return product.sku.trim();
   const num = product.id.replace("p-", "").padStart(3, "0");
   const catCode = product.category.slice(0, 3).toUpperCase();
   return `DSM${num}95${catCode}`;

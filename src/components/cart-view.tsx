@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   MdAdd,
   MdCheck,
@@ -13,6 +13,17 @@ import {
   MdKeyboardArrowDown,
   MdRemove,
 } from "react-icons/md";
+import { useCurrency } from "@/components/currency-provider";
+import { useLanguage } from "@/components/language-provider";
+import {
+  getCartServerSnapshot,
+  isItemInCart,
+  loadCartItems,
+  saveCartItems,
+  subscribeCartStore,
+  updateCartItems,
+  type CartLineItem,
+} from "@/data/cart-store";
 import {
   PRODUCT_COLORS,
   STANDARD_SIZES,
@@ -20,83 +31,35 @@ import {
   type StandardSize,
 } from "@/data/products";
 
-interface CartLineItem {
-  id: string;
-  productId: string;
-  tag: string;
-  title: string;
-  image: string;
-  color: ProductColorName;
-  size: StandardSize;
-  unitPrice: number;
-  quantity: number;
-  selected: boolean;
-  saved: boolean;
-}
-
-const INITIAL_CART_ITEMS: readonly CartLineItem[] = [
-  {
-    id: "cart-1",
-    productId: "p-3",
-    tag: "HERITAGE",
-    title: "Midnight Woven Batakari",
-    image: "/imgs/products/p-3.jpg",
-    color: "Indigo",
-    size: "L",
-    unitPrice: 77.98,
-    quantity: 1,
-    selected: true,
-    saved: false,
-  },
-  {
-    id: "cart-2",
-    productId: "p-7",
-    tag: "ATELIER",
-    title: "Cobalt Embroidered Blouse",
-    image: "/imgs/products/p-7.jpg",
-    color: "Cobalt Blue",
-    size: "M",
-    unitPrice: 95.9,
-    quantity: 1,
-    selected: true,
-    saved: false,
-  },
-  {
-    id: "cart-3",
-    productId: "p-5",
-    tag: "HANDLOOM",
-    title: "Handloom Strip Tote Bag",
-    image: "/imgs/products/p-5.jpg",
-    color: "Natural Ecru",
-    size: "M",
-    unitPrice: 79.9,
-    quantity: 1,
-    selected: false,
-    saved: false,
-  },
-  {
-    id: "cart-4",
-    productId: "p-11",
-    tag: "CRAFT",
-    title: "Structured Indigo Kufi Cap",
-    image: "/imgs/products/p-11.jpg",
-    color: "Indigo",
-    size: "L",
-    unitPrice: 29.9,
-    quantity: 1,
-    selected: false,
-    saved: false,
-  },
-];
-
 function padTwo(value: number): string {
   if (value === 0) return "00";
   return String(value).padStart(2, "0");
 }
 
 export function CartView() {
+  const { t } = useLanguage();
+  const { formatAmount } = useCurrency();
   const router = useRouter();
-  const [items, setItems] = useState<CartLineItem[]>([...INITIAL_CART_ITEMS]);
+  const storedItems = useSyncExternalStore(
+    subscribeCartStore,
+    loadCartItems,
+    getCartServerSnapshot,
+  );
+  const items = useMemo(
+    () => storedItems.filter(isItemInCart),
+    [storedItems],
+  );
+  const setItems = (
+    updater:
+      | readonly CartLineItem[]
+      | ((prev: CartLineItem[]) => CartLineItem[]),
+  ) => {
+    if (typeof updater === "function") {
+      updateCartItems(updater);
+    } else {
+      saveCartItems(updater);
+    }
+  };
   const [openDropdown, setOpenDropdown] = useState<{
     itemId: string;
     field: "color" | "size";
@@ -107,8 +70,26 @@ export function CartView() {
   const [checkoutStatus, setCheckoutStatus] = useState<
     "standard" | "member" | null
   >(null);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { authenticated?: boolean } | null) => {
+        if (!cancelled) {
+          setIsAuthenticated(Boolean(payload?.authenticated));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setIsAuthenticated(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!openDropdown) return;
@@ -162,7 +143,11 @@ export function CartView() {
 
   const toggleSelectAll = () => {
     const nextValue = !allSelected;
-    setItems((prev) => prev.map((item) => ({ ...item, selected: nextValue })));
+    setItems((prev) =>
+      prev.map((item) =>
+        isItemInCart(item) ? { ...item, selected: nextValue } : item,
+      ),
+    );
   };
 
   const toggleItemSelected = (id: string) => {
@@ -206,11 +191,23 @@ export function CartView() {
   };
 
   const removeItem = (id: string) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
+    setItems((prev) =>
+      prev.flatMap((item) => {
+        if (item.id !== id) return [item];
+        if (item.saved) return [{ ...item, inCart: false, selected: false }];
+        return [];
+      }),
+    );
   };
 
   const handleDeleteAll = () => {
-    setItems([]);
+    setItems((prev) =>
+      prev.flatMap((item) => {
+        if (!isItemInCart(item)) return [item];
+        if (item.saved) return [{ ...item, inCart: false, selected: false }];
+        return [];
+      }),
+    );
     setAppliedPromo(null);
   };
 
@@ -260,10 +257,10 @@ export function CartView() {
 
               <div className="flex items-start gap-1.5">
                 <h1 className="text-[21px] leading-none font-bold tracking-[-0.02em] text-[#141820] uppercase sm:text-[23px]">
-                  CARTS
+                  CART
                 </h1>
                 <span className="-mt-1 font-mono text-[12px] font-semibold text-[#141820] tabular-nums">
-                  {padTwo(items.length)}
+                  {items.length > 0 ? padTwo(items.length) : ""}
                 </span>
               </div>
             </div>
@@ -297,19 +294,12 @@ export function CartView() {
                 >
                   Browse Shop
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => setItems([...INITIAL_CART_ITEMS])}
-                  className="inline-flex h-10 cursor-pointer items-center rounded-[3px] border border-[#dfe4ed] bg-surface px-5 text-[12.5px] font-medium text-foreground transition-colors duration-150 hover:border-primary hover:text-primary"
-                >
-                  Restore sample items
-                </button>
               </div>
             </div>
           ) : (
             <div className="divide-y divide-dotted divide-[#d8dee8]">
               {items.map((item) => {
-                const lineTotal = (item.unitPrice * item.quantity).toFixed(2);
+                const lineTotal = formatAmount(item.unitPrice * item.quantity);
                 const isColorOpen =
                   openDropdown?.itemId === item.id &&
                   openDropdown.field === "color";
@@ -371,7 +361,7 @@ export function CartView() {
                         </h2>
 
                         <span className="shrink-0 font-mono text-[15px] font-semibold text-[#141820] tabular-nums sm:text-[16px]">
-                          £{lineTotal}
+                          {lineTotal}
                         </span>
                       </div>
 
@@ -563,7 +553,7 @@ export function CartView() {
         >
           <div className="lg:sticky lg:top-28">
             <h2 className="text-[21px] leading-none font-bold tracking-[-0.02em] text-[#141820] uppercase sm:text-[23px]">
-              SUMMARY
+              {t.cart.orderSummary}
             </h2>
 
             {/* Summary Box */}
@@ -579,16 +569,16 @@ export function CartView() {
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Sub total</span>
+                  <span className="text-muted-foreground">{t.cart.subtotal}</span>
                   <span className="font-mono font-semibold text-[#141820] tabular-nums">
-                    £{summary.subtotal.toFixed(2)}
+                    {formatAmount(summary.subtotal)}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Est. Delivery</span>
+                  <span className="text-muted-foreground">{t.cart.delivery}</span>
                   <span className="font-mono font-semibold text-[#141820] tabular-nums">
-                    £{summary.delivery.toFixed(2)}
+                    {formatAmount(summary.delivery)}
                   </span>
                 </div>
               </div>
@@ -596,18 +586,18 @@ export function CartView() {
               {/* Group 2: Taxes & Discount */}
               <div className="flex flex-col gap-3 border-b border-dotted border-[#d8dee8] py-4 text-[13.5px]">
                 <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Taxes</span>
+                  <span className="text-muted-foreground">{t.cart.taxes}</span>
                   <span className="font-mono font-semibold text-[#d9383a] tabular-nums">
-                    +{summary.taxes.toFixed(2)}
+                    +{formatAmount(summary.taxes)}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">
-                    Discount{appliedPromo ? ` (${appliedPromo})` : ""}
+                    {t.cart.discount}{appliedPromo ? ` (${appliedPromo})` : ""}
                   </span>
                   <span className="font-mono font-semibold text-[#1f9d55] tabular-nums">
-                    -{summary.discount.toFixed(2)}
+                    -{formatAmount(summary.discount)}
                   </span>
                 </div>
               </div>
@@ -615,10 +605,10 @@ export function CartView() {
               {/* Group 3: Final payment */}
               <div className="flex items-center justify-between pt-4">
                 <span className="text-[14.5px] font-medium text-[#2b313b]">
-                  Final payment
+                  {t.cart.total}
                 </span>
                 <span className="font-mono text-[18px] font-bold text-[#141820] tabular-nums">
-                  £{summary.finalPayment.toFixed(2)}
+                  {formatAmount(summary.finalPayment)}
                 </span>
               </div>
 
@@ -631,8 +621,8 @@ export function CartView() {
                   type="text"
                   value={promoInput}
                   onChange={(e) => setPromoInput(e.target.value)}
-                  placeholder="Enter promo code"
-                  aria-label="Enter promo code"
+                  placeholder={t.cart.promoPlaceholder}
+                  aria-label={t.cart.promoPlaceholder}
                   className="w-full bg-transparent text-[12.5px] text-foreground placeholder:text-muted-foreground focus:outline-none"
                 />
 
@@ -640,7 +630,7 @@ export function CartView() {
                   type="submit"
                   className="inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-[2px] bg-[#181d25] px-4 font-mono text-[11px] font-semibold tracking-[0.06em] text-white uppercase transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-95 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-primary"
                 >
-                  APPLY
+                  {t.cart.apply}
                 </button>
               </form>
             </div>
@@ -656,28 +646,30 @@ export function CartView() {
                 {checkoutStatus === "standard" ? (
                   <>
                     <MdCheck className="size-4" />
-                    <span>PROCEEDING TO CHECKOUT</span>
+                    <span>{t.cart.proceedToCheckout}</span>
                   </>
                 ) : (
-                  <span>CHECKOUT</span>
+                  <span>{t.cart.proceedToCheckout}</span>
                 )}
               </button>
 
-              <button
-                type="button"
-                disabled={summary.totalCount === 0}
-                onClick={() => handleCheckout("member")}
-                className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[3px] border border-[#dfe4ed] bg-surface font-mono text-[12px] font-semibold tracking-[0.08em] text-[#181d25] uppercase transition-[transform,border-color,color,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 [@media(hover:hover)_and_(pointer:fine)]:hover:border-primary [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary"
-              >
-                {checkoutStatus === "member" ? (
-                  <>
-                    <MdCheck className="size-4" />
-                    <span>OPENING MEMBER CHECKOUT</span>
-                  </>
-                ) : (
-                  <span>MEMBER CHECKOUT</span>
-                )}
-              </button>
+              {isAuthenticated === false && (
+                <button
+                  type="button"
+                  disabled={summary.totalCount === 0}
+                  onClick={() => handleCheckout("member")}
+                  className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[3px] border border-[#dfe4ed] bg-surface font-mono text-[12px] font-semibold tracking-[0.08em] text-[#181d25] uppercase transition-[transform,border-color,color,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 [@media(hover:hover)_and_(pointer:fine)]:hover:border-primary [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary"
+                >
+                  {checkoutStatus === "member" ? (
+                    <>
+                      <MdCheck className="size-4" />
+                      <span>{t.cart.memberCheckout}</span>
+                    </>
+                  ) : (
+                    <span>{t.cart.memberCheckout}</span>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </aside>

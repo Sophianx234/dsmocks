@@ -11,6 +11,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { MdArrowBackIos, MdArrowForwardIos } from "react-icons/md";
+import { useLanguage } from "@/components/language-provider";
 
 interface HeroSlide {
   id: string;
@@ -41,7 +42,7 @@ const HERO_SLIDES: readonly HeroSlide[] = [
     description:
       "Heavy strip-woven northern cotton in deep indigo and warm ochre, finished with hand-stitched neckline embroidery.",
     ctaLabel: "Shop Men's Edit",
-    ctaHref: "#men",
+    ctaHref: "/shop?category=men",
     image: "/imgs/h-1.jpg",
     imageAlt: "Man wearing navy and ochre handwoven smock",
     bgGradient:
@@ -61,7 +62,7 @@ const HERO_SLIDES: readonly HeroSlide[] = [
     description:
       "Statement flared fugu paired with a matching hand-loomed kufi cap crafted for celebrations and cultural gatherings.",
     ctaLabel: "Explore Royal Weave",
-    ctaHref: "#men",
+    ctaHref: "/shop?category=men",
     image: "/imgs/h-2.jpg",
     imageAlt: "Man wearing cobalt blue and gold striped smock with matching cap",
     bgGradient:
@@ -81,7 +82,7 @@ const HERO_SLIDES: readonly HeroSlide[] = [
     description:
       "Coordinated indigo-stripe tunic, structured kufi cap, and handcrafted beadwork folded and ready out of the box.",
     ctaLabel: "Shop Capsule Sets",
-    ctaHref: "#sets",
+    ctaHref: "/shop?category=Gift+Sets",
     image: "/imgs/h-3.jpg",
     imageAlt: "Folded blue and white striped smock with matching cap and beads",
     bgGradient:
@@ -101,7 +102,7 @@ const HERO_SLIDES: readonly HeroSlide[] = [
     description:
       "Matching handwoven smocks and tailored silhouettes thoughtfully proportioned for women, men, and children.",
     ctaLabel: "Shop Family Edit",
-    ctaHref: "#children",
+    ctaHref: "/shop?category=children",
     image: "/imgs/h-4.jpg",
     imageAlt: "Family of four dressed in matching indigo and cream woven smocks",
     bgGradient:
@@ -121,7 +122,7 @@ const HERO_SLIDES: readonly HeroSlide[] = [
     description:
       "Complementary strip-woven dresses and classic fugu tunics cut side-by-side from the very same artisan loom batch.",
     ctaLabel: "Explore Duo Edit",
-    ctaHref: "#woman",
+    ctaHref: "/shop?category=women",
     image: "/imgs/h-5.jpg",
     imageAlt: "Couple wearing coordinated indigo, cream, and ochre woven outfits",
     bgGradient:
@@ -141,7 +142,7 @@ const HERO_SLIDES: readonly HeroSlide[] = [
     description:
       "Heavy raw cotton strips joined seam-by-seam and crowned with traditional northern diamond chest embroidery.",
     ctaLabel: "Discover The Craft",
-    ctaHref: "#craft",
+    ctaHref: "/shop",
     image: "/imgs/h-6.jpg",
     imageAlt: "Macro detail of hand-embroidered diamond chest panel on woven smock",
     bgGradient:
@@ -161,7 +162,7 @@ const HERO_SLIDES: readonly HeroSlide[] = [
     description:
       "Contemporary cap-sleeve tailoring crafted in breathable hand-spun indigo and natural ecru cotton.",
     ctaLabel: "Shop Women's Edit",
-    ctaHref: "#woman",
+    ctaHref: "/shop?category=women",
     image: "/imgs/h-7.jpg",
     imageAlt: "Woman wearing tailored indigo and ecru striped woven dress",
     bgGradient:
@@ -193,6 +194,7 @@ function swipePower(offset: number, velocity: number) {
 }
 
 export function HeroSection() {
+  const { t } = useLanguage();
   const [[page, direction], setPage] = useState<[number, number]>([0, 1]);
   const [isPaused, setIsPaused] = useState(false);
   const [isTabHidden, setIsTabHidden] = useState(false);
@@ -203,6 +205,8 @@ export function HeroSection() {
   const nextIndex = (activeIndex + 1) % totalSlides;
 
   const currentSlide = HERO_SLIDES[activeIndex];
+  const currentCopy =
+    t.hero[currentSlide.id as keyof typeof t.hero] ?? currentSlide;
   const nextSlide = HERO_SLIDES[nextIndex];
   const isLight = currentSlide.theme === "light";
 
@@ -341,12 +345,12 @@ export function HeroSection() {
                     delay: 0.16,
                     ease: [0.22, 1, 0.36, 1],
                   }}
-                  className={`font-serif text-[30px] leading-[1.05] tracking-[-0.01em] sm:text-[36px] md:text-[40px] lg:text-[46px] ${
+                  className={`font-serif text-[28px] leading-[1.08] font-semibold tracking-[-0.03em] sm:text-[34px] md:text-[38px] lg:text-[44px] ${
                     isLight ? "text-[#141821]" : "text-white"
                   }`}
                 >
-                  {currentSlide.headlineLead}{" "}
-                  <span className="italic">{currentSlide.headlineAccent}</span>
+                  {currentCopy.headlineLead}{" "}
+                  <span className="font-normal opacity-90">{currentCopy.headlineAccent}</span>
                 </motion.h1>
 
                 <motion.p
@@ -359,7 +363,7 @@ export function HeroSection() {
                     isLight ? "text-[#141821]/78" : "text-white/80"
                   }`}
                 >
-                  {currentSlide.description}
+                  {currentCopy.description}
                 </motion.p>
 
                 <motion.div
@@ -375,7 +379,7 @@ export function HeroSection() {
                     href={currentSlide.ctaHref}
                     className="inline-flex h-10 items-center rounded-full bg-primary px-5 text-[13px] font-semibold text-primary-foreground shadow-sm transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-11 sm:px-6 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#054aa3]"
                   >
-                    {currentSlide.ctaLabel}
+                    {currentCopy.ctaLabel}
                   </Link>
                 </motion.div>
               </div>

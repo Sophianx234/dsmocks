@@ -3,39 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { MdKeyboardArrowDown } from "react-icons/md";
-
-const FOOTER_COLUMNS = [
-  {
-    heading: "HELP & INFORMATION",
-    links: [
-      { label: "Track Order", href: "#track-order" },
-      { label: "Delivery & Returns", href: "#delivery-returns" },
-      { label: "Premier Delivery", href: "#premier-delivery" },
-      { label: "FAQs", href: "#faqs" },
-    ],
-  },
-  {
-    heading: "ABOUT D SMOCKS",
-    links: [
-      { label: "About Us", href: "#about" },
-      { label: "Careers", href: "#careers" },
-      { label: "Corporate", href: "#corporate" },
-      { label: "Investors", href: "#investors" },
-    ],
-  },
-  {
-    heading: "ONLINE SHOP",
-    links: [
-      { label: "Smocks", href: "#men" },
-      { label: "Dresses", href: "#woman" },
-      { label: "Bags", href: "#bags" },
-      { label: "Kufi Caps", href: "#caps" },
-    ],
-  },
-] as const;
-
-const LANGUAGES = ["English", "Français", "Twi"] as const;
-const CURRENCIES = ["USD", "GBP", "GHS", "EUR"] as const;
+import { CURRENCIES, useCurrency } from "@/components/currency-provider";
+import { LANGUAGES, useLanguage } from "@/components/language-provider";
 
 function ScrollUpArrowIcon({ className }: { className?: string }) {
   return (
@@ -57,10 +26,40 @@ function ScrollUpArrowIcon({ className }: { className?: string }) {
 }
 
 export function Footer() {
-  const [language, setLanguage] = useState<(typeof LANGUAGES)[number]>("English");
-  const [currency, setCurrency] = useState<(typeof CURRENCIES)[number]>("USD");
+  const { language, setLanguage, t } = useLanguage();
+  const { currency, setCurrency } = useCurrency();
   const [openMenu, setOpenMenu] = useState<"language" | "currency" | null>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
+
+  const footerColumns = [
+    {
+      heading: t.footer.helpHeading,
+      links: [
+        { label: t.footer.trackOrder, href: "/orders" },
+        { label: t.footer.deliveryReturns, href: "/delivery-returns" },
+        { label: t.footer.premierDelivery, href: "/delivery-returns#express" },
+        { label: t.footer.faqs, href: "/faqs" },
+      ],
+    },
+    {
+      heading: t.footer.aboutHeading,
+      links: [
+        { label: t.footer.aboutUs, href: "/about" },
+        { label: t.footer.careers, href: "/about#careers" },
+        { label: t.footer.corporate, href: "/about#corporate" },
+        { label: t.footer.investors, href: "/about#investors" },
+      ],
+    },
+    {
+      heading: t.footer.shopHeading,
+      links: [
+        { label: t.footer.smocks, href: "/shop?category=men" },
+        { label: t.footer.dresses, href: "/shop?category=women" },
+        { label: t.footer.bags, href: "/shop?category=Handloom+Bags" },
+        { label: t.footer.kufiCaps, href: "/shop?category=Kufi+Caps" },
+      ],
+    },
+  ] as const;
 
   useEffect(() => {
     if (!openMenu) return;
@@ -105,14 +104,14 @@ export function Footer() {
         ref={controlsRef}
         className="mx-auto grid w-full max-w-[1440px] grid-cols-2 gap-x-8 gap-y-10 px-6 pt-16 pb-14 sm:grid-cols-3 sm:px-10 sm:pt-20 sm:pb-16 lg:grid-cols-5 lg:px-16"
       >
-        {FOOTER_COLUMNS.map((column) => (
+        {footerColumns.map((column) => (
           <div key={column.heading} className="flex flex-col">
             <h2 className="text-[11.5px] font-bold tracking-[0.08em] text-[#181d25] uppercase">
               {column.heading}
             </h2>
             <ul className="mt-6 flex flex-col gap-3 sm:mt-7">
               {column.links.map((link) => (
-                <li key={link.label}>
+                <li key={link.href}>
                   <Link
                     href={link.href}
                     className="text-[13.5px] text-muted-foreground transition-colors duration-150 ease-[var(--ease-out)] focus-visible:text-primary focus-visible:outline-none [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary"
@@ -128,7 +127,7 @@ export function Footer() {
         {/* Column 4: Language Selector */}
         <div className="relative flex flex-col items-start">
           <h2 className="text-[11.5px] font-bold tracking-[0.08em] text-[#181d25] uppercase">
-            LANGUAGE
+            {t.footer.language}
           </h2>
 
           <div className="relative mt-6 sm:mt-7">
@@ -186,7 +185,7 @@ export function Footer() {
         {/* Column 5: Currency Selector */}
         <div className="relative flex flex-col items-start">
           <h2 className="text-[11.5px] font-bold tracking-[0.08em] text-[#181d25] uppercase">
-            CURRENCY
+            {t.footer.currency}
           </h2>
 
           <div className="relative mt-6 sm:mt-7">
@@ -247,30 +246,30 @@ export function Footer() {
         <div className="relative mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-6 py-7 sm:flex-row sm:items-center sm:justify-between sm:px-10 lg:px-16">
           <p className="text-[13px] text-muted-foreground">
             &copy; 2026{" "}
-            <span className="font-semibold text-[#181d25]">D smocks</span>. All
-            rights reserved.
+            <span className="font-semibold text-[#181d25]">D smocks</span>.{" "}
+            {t.footer.allRightsReserved}
           </p>
 
           <div className="flex items-center justify-between gap-6 sm:justify-end sm:pr-10">
             <div className="flex items-center gap-6">
               <Link
-                href="#privacy"
+                href="/privacy"
                 className="text-[13px] text-muted-foreground transition-colors duration-150 ease-[var(--ease-out)] focus-visible:text-primary focus-visible:outline-none [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary"
               >
-                Privacy Policy
+                {t.footer.privacyPolicy}
               </Link>
               <Link
-                href="#terms"
+                href="/terms"
                 className="text-[13px] text-muted-foreground transition-colors duration-150 ease-[var(--ease-out)] focus-visible:text-primary focus-visible:outline-none [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary"
               >
-                Terms of Use
+                {t.footer.termsOfUse}
               </Link>
             </div>
 
             <button
               type="button"
               onClick={scrollToTop}
-              aria-label="Scroll to top"
+              aria-label={t.footer.scrollToTop}
               className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-[#a6afbd] transition-[color,transform] duration-150 ease-[var(--ease-out)] active:scale-95 focus-visible:text-primary focus-visible:outline-none sm:absolute sm:top-2.5 sm:right-6 lg:right-10 [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-0.5 [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary"
             >
               <ScrollUpArrowIcon className="size-[18px]" />
