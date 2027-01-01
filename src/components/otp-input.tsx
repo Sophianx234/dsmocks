@@ -119,7 +119,7 @@ export function OtpInput({
           onChange={(e) => handleChange(idx, e.target.value)}
           onKeyDown={(e) => handleKeyDown(idx, e)}
           onPaste={handlePaste}
-          className={`h-12 w-full rounded-[3px] border bg-surface text-center font-mono text-[19px] font-semibold text-[#141820] transition-[border-color,box-shadow] duration-150 focus:ring-1 focus:outline-none disabled:opacity-55 sm:h-13 sm:text-[21px] ${
+          className={`h-12 w-full rounded-[3px] border bg-surface text-center font-mono text-[26px] leading-none font-extrabold text-[#141820] transition-[border-color,box-shadow] duration-150 focus:ring-1 focus:outline-none disabled:opacity-55 sm:h-13 sm:text-[30px] ${
             hasError
               ? "border-[#d9383a] focus:border-[#d9383a] focus:ring-[#d9383a]"
               : digit

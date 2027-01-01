@@ -49,7 +49,7 @@ function renderOtpDigitsGrid(otpCode: string): string {
         index < digits.length - 1
           ? '<td style="width:8px;" aria-hidden="true"></td>'
           : "";
-      return `<td align="center" valign="middle" style="width:44px;height:52px;background-color:#FFFFFF;border:1.5px solid #D1D5DB;border-radius:10px;font-size:32px;font-weight:800;color:#111827;font-family:${MONO_STACK};text-align:center;line-height:50px;">${escapeHtml(digit)}</td>${spacer}`;
+      return `<td align="center" valign="middle" width="46" height="54" style="width:46px;height:54px;background-color:#FFFFFF;border:1.5px solid #D1D5DB;border-radius:10px;text-align:center;vertical-align:middle;"><span style="display:block;font-family:${MONO_STACK};font-size:32px;font-weight:800;color:#111827;line-height:52px;text-align:center;">${escapeHtml(digit)}</span></td>${spacer}`;
     })
     .join("");
 
