@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/admin-auth";
+import { recordAuditEvent } from "@/lib/server-audit-log";
 import {
   deleteCustomerOnServer,
   listRecordedCustomersFromServer,
@@ -42,6 +43,15 @@ export async function DELETE(request: Request) {
   }
 
   const result = await deleteCustomerOnServer(id);
+  if (result.ok) {
+    await recordAuditEvent({
+      actor: auth.user,
+      action: "customer.deleted",
+      resource: "customer",
+      targetId: id,
+      summary: `Removed customer record "${id}"`,
+    });
+  }
   return NextResponse.json({
     ok: result.ok,
     source: result.source,

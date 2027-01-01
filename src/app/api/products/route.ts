@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getD1Drizzle } from "@/db";
 import { productsTable } from "@/db/schema";
 import { requirePermission } from "@/lib/admin-auth";
+import { recordAuditEvent } from "@/lib/server-audit-log";
 import { listProductsFromServer } from "@/lib/server-product-store";
 import { ensureUniqueProductSlug } from "@/lib/slug";
 
@@ -166,6 +167,13 @@ export async function POST(request: Request) {
   };
 
   await db.insert(productsTable).values(recordToInsert);
+  await recordAuditEvent({
+    actor: auth.user,
+    action: "product.created",
+    resource: "product",
+    targetId: uniqueSlug,
+    summary: `Created product "${cleanTitle}" (${candidateSku})`,
+  });
 
   return NextResponse.json(
     {

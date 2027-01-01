@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/admin-auth";
+import { recordAuditEvent } from "@/lib/server-audit-log";
 import {
   getDeliverySettingsFromServer,
   saveDeliverySettingsOnServer,
@@ -41,6 +42,14 @@ export async function PUT(request: Request) {
   const saved = await saveDeliverySettingsOnServer({
     regions: body.regions ?? [],
     couriers: body.couriers ?? [],
+  });
+
+  await recordAuditEvent({
+    actor: auth.user,
+    action: "delivery.updated",
+    resource: "delivery",
+    targetId: "settings",
+    summary: `Updated delivery settings (${saved.regions.length} regions, ${saved.couriers.length} couriers)`,
   });
 
   return NextResponse.json({

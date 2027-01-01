@@ -5,6 +5,7 @@ import { CATALOG_PRODUCTS } from "@/data/products";
 import { getD1Drizzle } from "@/db";
 import { productsTable } from "@/db/schema";
 import { requirePermission } from "@/lib/admin-auth";
+import { recordAuditEvent } from "@/lib/server-audit-log";
 import {
   deleteProductOnServer,
   getProductBySlugOrIdFromServer,
@@ -76,6 +77,15 @@ export async function PATCH(
     );
   }
 
+  const changedFields = Object.keys(patch).join(", ") || "details";
+  await recordAuditEvent({
+    actor: auth.user,
+    action: "product.updated",
+    resource: "product",
+    targetId: decoded,
+    summary: `Updated product "${product.title}" (${changedFields})`,
+  });
+
   return NextResponse.json({ ok: true, source, product });
 }
 
@@ -89,6 +99,15 @@ export async function DELETE(
   const { slug } = await params;
   const decoded = decodeURIComponent(slug).trim();
   const result = await deleteProductOnServer(decoded);
+  if (result.ok) {
+    await recordAuditEvent({
+      actor: auth.user,
+      action: "product.deleted",
+      resource: "product",
+      targetId: decoded,
+      summary: `Deleted product "${decoded}"`,
+    });
+  }
 
   return NextResponse.json({
     ok: result.ok,
@@ -285,6 +304,14 @@ export async function PUT(
       reviewCount: typeof body.reviewCount === "number" ? body.reviewCount : 0,
     });
   }
+
+  await recordAuditEvent({
+    actor: auth.user,
+    action: existingRow ? "product.updated" : "product.created",
+    resource: "product",
+    targetId: uniqueSlug,
+    summary: `${existingRow ? "Updated" : "Saved"} product "${cleanTitle}" (${candidateSku})`,
+  });
 
   return NextResponse.json({
     ok: true,

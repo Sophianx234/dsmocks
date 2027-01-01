@@ -17,7 +17,8 @@ export type Permission =
   | "customers:delete"
   | "payments:read"
   | "delivery:write"
-  | "team:manage";
+  | "team:manage"
+  | "audit:read";
 
 export const ROLE_LABELS: Record<AppRole, string> = {
   admin: "Admin",
@@ -41,6 +42,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "payments:read",
     "delivery:write",
     "team:manage",
+    "audit:read",
   ],
   store_manager: [
     "admin:access",
@@ -124,6 +126,7 @@ export function getRequiredPermissionForAdminPath(
   if (pathname.startsWith("/admin/products")) return "products:write";
   if (pathname.startsWith("/admin/customers")) return "customers:read";
   if (pathname.startsWith("/admin/delivery")) return "delivery:write";
+  if (pathname.startsWith("/admin/audit")) return "audit:read";
   if (pathname.startsWith("/admin/settings")) return "admin:access";
   return "admin:access";
 }

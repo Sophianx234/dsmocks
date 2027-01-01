@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminSession, requirePermission } from "@/lib/admin-auth";
 import { resolveAuthAppUrl, sendTeamInviteEmail } from "@/lib/resend-email";
+import { recordAuditEvent } from "@/lib/server-audit-log";
 import {
   createTeamInvite,
   listTeamInvites,
@@ -82,6 +83,14 @@ export async function POST(request: Request) {
     acceptUrl,
   });
 
+  await recordAuditEvent({
+    actor: auth.user,
+    action: "team.invite_sent",
+    resource: "team",
+    targetId: invite.email,
+    summary: `Invited ${invite.name} (${invite.email}) as ${invite.role}`,
+  });
+
   return NextResponse.json({
     ok: true,
     invite,
@@ -104,5 +113,14 @@ export async function DELETE(request: Request) {
   }
 
   const revoked = await revokeTeamInvite(id);
+  if (revoked) {
+    await recordAuditEvent({
+      actor: auth.user,
+      action: "team.invite_revoked",
+      resource: "team",
+      targetId: id,
+      summary: `Revoked team invitation ${id}`,
+    });
+  }
   return NextResponse.json({ ok: revoked, id });
 }

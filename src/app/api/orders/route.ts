@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/admin-auth";
 import { hasPermission } from "@/lib/rbac";
+import { recordAuditEvent } from "@/lib/server-audit-log";
 import {
   deleteOrderOnServer,
   listPlacedOrdersFromServer,
@@ -100,6 +101,15 @@ export async function PATCH(request: Request) {
   }
 
   const result = await updateOrderStatusOnServer(orderId, status);
+  if (result.ok) {
+    await recordAuditEvent({
+      actor: auth.user,
+      action: "order.status_updated",
+      resource: "order",
+      targetId: orderId,
+      summary: `Updated order ${orderId} status to ${status}`,
+    });
+  }
   return NextResponse.json({
     ok: result.ok,
     source: result.source,
@@ -132,6 +142,15 @@ export async function DELETE(request: Request) {
   }
 
   const result = await deleteOrderOnServer(orderId);
+  if (result.ok) {
+    await recordAuditEvent({
+      actor: auth.user,
+      action: "order.deleted",
+      resource: "order",
+      targetId: orderId,
+      summary: `Deleted order ${orderId}`,
+    });
+  }
   return NextResponse.json({
     ok: result.ok,
     source: result.source,

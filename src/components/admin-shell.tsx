@@ -22,6 +22,7 @@ import {
   MdOutlineCalendarToday,
   MdOutlineDescription,
   MdOutlineGroup,
+  MdOutlineHistory,
   MdOutlineHome,
   MdOutlineLocalOffer,
   MdOutlineLocalShipping,
@@ -107,6 +108,7 @@ const DATE_PICKER_SECTIONS = new Set<AdminSection>([
   "Orders",
   "Products",
   "Customers",
+  "Audit Log",
 ]);
 
 export type AdminSection =
@@ -119,6 +121,7 @@ export type AdminSection =
   | "Discounts"
   | "Marketing"
   | "Reports"
+  | "Audit Log"
   | "Settings";
 
 const SIDEBAR_ITEMS: readonly {
@@ -178,6 +181,12 @@ const SIDEBAR_ITEMS: readonly {
     ActiveIcon: MdOutlineDescription,
     IdleIcon: MdOutlineDescription,
   }, */
+  {
+    name: "Audit Log",
+    href: "/admin/audit",
+    ActiveIcon: MdOutlineHistory,
+    IdleIcon: MdOutlineHistory,
+  },
   {
     name: "Settings",
     href: "/admin/settings",
