@@ -777,13 +777,9 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
             {/* MODE 1B: ADMIN 2FA EMAIL OTP VERIFICATION */}
             {mode === "login" && adminOtpChallenge && (
               <div>
-                <span className="inline-flex size-11 items-center justify-center rounded-[3px] border border-primary/25 bg-primary/[0.08] text-primary">
-                  <MdOutlineShield className="size-6" />
-                </span>
+                
 
-                <p className="mt-4 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-primary uppercase">
-                  Admin Two-Factor Verification
-                </p>
+                
                 <h1 className="mt-1 text-[21px] font-semibold tracking-[-0.02em] text-[#141820] sm:text-[23px]">
                   Enter verification code
                 </h1>
