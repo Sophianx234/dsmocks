@@ -735,7 +735,33 @@ function CheckoutViewForm({
                   </h1>
                   {!authUser && (
                     <Link
-                      href="/login"
+                      href="/login?next=/checkout"
+                      onClick={() => {
+                        try {
+                          window.sessionStorage.setItem(
+                            CHECKOUT_DRAFT_KEY,
+                            JSON.stringify({
+                              email,
+                              emailOffers,
+                              country,
+                              firstName,
+                              lastName,
+                              address,
+                              apartment,
+                              city,
+                              postalCode,
+                              phone,
+                              saveInfo,
+                              textOffers,
+                              shippingMethod,
+                              deliveryNote,
+                              selectedPin,
+                            }),
+                          );
+                        } catch {
+                          // Ignore storage errors
+                        }
+                      }}
                       className="text-[13px] font-medium text-primary underline underline-offset-3 transition-opacity duration-150 hover:opacity-80"
                     >
                       Sign in

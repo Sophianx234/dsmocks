@@ -129,6 +129,13 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [showcaseAdded, setShowcaseAdded] = useState(false);
 
+  const getSafeNextPath = (): string | null => {
+    if (typeof window === "undefined") return null;
+    const raw = new URLSearchParams(window.location.search).get("next")?.trim();
+    if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
+    return raw;
+  };
+
   const { formatAmount, formatPrice } = useCurrency();
   const cartItems = useSyncExternalStore(
     subscribeCartStore,
@@ -274,8 +281,17 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
         return;
       }
 
-      setStatusBanner("Signed in successfully — redirecting to storefront...");
-      router.push(payload.redirectTo || "/shop");
+      const safeNext = getSafeNextPath();
+      const targetPath =
+        payload.redirectTo === "/admin"
+          ? "/admin"
+          : safeNext || payload.redirectTo || "/shop";
+      setStatusBanner(
+        targetPath === "/checkout"
+          ? "Signed in successfully — returning to checkout..."
+          : "Signed in successfully — redirecting...",
+      );
+      router.push(targetPath);
       router.refresh();
     } catch {
       setErrorMessage("Unable to reach the server right now. Please try again.");
@@ -1082,6 +1098,25 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
                         ? `Resend verification email (${resendCooldown}s)`
                         : "Resend verification email"}
                   </button>
+
+                  {getSafeNextPath() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextPath = getSafeNextPath() || "/checkout";
+                        router.push(nextPath);
+                        router.refresh();
+                      }}
+                      className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[3px] bg-primary text-[13px] font-semibold text-primary-foreground transition-colors hover:bg-[#054aa3]"
+                    >
+                      <span>
+                        {getSafeNextPath() === "/checkout"
+                          ? "Continue to Checkout"
+                          : "Continue"}
+                      </span>
+                      <MdArrowForward className="size-4" />
+                    </button>
+                  )}
                 </div>
 
                 <p className="mt-5 text-center text-[13px] text-muted-foreground">
