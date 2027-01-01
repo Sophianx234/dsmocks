@@ -386,7 +386,7 @@ export function AdminShell({
             className="inline-flex items-center gap-2.5 transition-opacity duration-150 hover:opacity-85"
           >
             <Image
-              src="/imgs/logo2.png"
+              src="/imgs/logo-v2.png"
               alt="D smocks"
               width={1532}
               height={320}

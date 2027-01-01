@@ -685,7 +685,7 @@ function CheckoutViewForm({
             className="inline-flex items-center transition-opacity duration-150 hover:opacity-85"
           >
             <Image
-              src="/imgs/logo2.png"
+              src="/imgs/logo-v2.png"
               alt="D smocks"
               width={1532}
               height={320}

@@ -302,7 +302,7 @@ export function Navbar() {
               className="inline-flex shrink-0 items-center transition-opacity hover:opacity-85"
             >
               <Image
-                src="/imgs/logo2.png"
+                src="/imgs/logo-v2.png"
                 alt="D smocks"
                 width={1532}
                     height={320}
@@ -559,7 +559,7 @@ export function Navbar() {
                 <div className="flex flex-col gap-1.5">
                   
                   <Image
-                    src="/imgs/logo2.png"
+                    src="/imgs/logo-v2.png"
                     alt="D smocks"
                     width={1532}
                     height={340}

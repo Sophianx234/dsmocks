@@ -232,7 +232,7 @@ export function AcceptInviteView() {
         <div className="mx-auto flex h-[72px] w-full max-w-[960px] items-center justify-between px-6 sm:px-10">
           <Link href="/" aria-label="D smocks home">
             <Image
-              src="/imgs/logo2.png"
+              src="/imgs/logo-v2.png"
               alt="D smocks"
               width={1532}
               height={320}
