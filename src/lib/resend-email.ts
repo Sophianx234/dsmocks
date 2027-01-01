@@ -16,8 +16,9 @@ export interface ReceiptLineItem {
 
 const DEFAULT_FROM_ADDRESS = "D smocks <onboarding@resend.dev>";
 const FONT_STACK =
-  "'Plus Jakarta Sans', 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-const MONO_STACK = "'IBM Plex Mono', 'Courier New', monospace";
+  '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const MONO_STACK =
+  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
 function escapeHtml(value: string): string {
   return String(value ?? "")
@@ -28,39 +29,84 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+async function resolveEmailLogoUrl(): Promise<string> {
+  const cfEnv = await getCloudflareEnv();
+  const baseUrl =
+    cfEnv?.NEXT_PUBLIC_APP_URL?.trim() ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    "https://dsmocks.com";
+  const normalized = baseUrl.replace(/\/+$/, "");
+  return `${normalized}/api/media/brand/logo-v2.png`;
+}
+
+function renderOtpDigitsGrid(otpCode: string): string {
+  const digits = String(otpCode).trim().slice(0, 6).split("");
+  const cells = digits
+    .map((digit, index) => {
+      const spacer =
+        index < digits.length - 1
+          ? '<td style="width:8px;" aria-hidden="true"></td>'
+          : "";
+      return `<td align="center" valign="middle" style="width:44px;height:52px;background-color:#FFFFFF;border:1.5px solid #D1D5DB;border-radius:10px;font-size:24px;font-weight:700;color:#111827;font-family:${MONO_STACK};text-align:center;line-height:50px;">${escapeHtml(digit)}</td>${spacer}`;
+    })
+    .join("");
+
+  return `<div style="background-color:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:28px 16px;margin:0 0 28px;text-align:center;">
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto;border-collapse:separate;">
+      <tbody>
+        <tr>${cells}</tr>
+      </tbody>
+    </table>
+  </div>`;
+}
+
 function wrapEmailLayout(params: {
-  tag: string;
-  eyebrow: string;
+  logoUrl: string;
+  previewText?: string;
   heading: string;
   bodyHtml: string;
-  footerText?: string;
 }): string {
-  const footer =
-    params.footerText || "D smocks Heritage Atelier &middot; Accra, Ghana";
+  const year = new Date().getFullYear();
+  const safeLogo = escapeHtml(params.logoUrl);
+  const previewBlock = params.previewText
+    ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(params.previewText)}</div>`
+    : "";
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
 </head>
-<body style="margin:0;padding:32px 16px;background-color:#f4f6f9;font-family:${FONT_STACK};">
-  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:560px;margin:0 auto;">
+<body style="margin:0;padding:0;background-color:#FFFFFF;font-family:${FONT_STACK};color:#4B5563;">
+  ${previewBlock}
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#FFFFFF;">
     <tr>
-      <td style="text-align:center;padding-bottom:20px;">
-        <p style="margin:0;color:#141820;font-size:24px;font-weight:700;letter-spacing:-0.03em;line-height:1.1;">D smocks</p>
-        <p style="margin:6px 0 0;color:#6d7685;font-family:${MONO_STACK};font-size:10px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;">${escapeHtml(params.tag)}</p>
-      </td>
-    </tr>
-    <tr>
-      <td style="background-color:#ffffff;border:1px solid #e5e9f0;border-radius:4px;padding:36px 32px;">
-        <p style="margin:0 0 10px;color:#0656BE;font-family:${MONO_STACK};font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;">${escapeHtml(params.eyebrow)}</p>
-        <h1 style="margin:0 0 14px;color:#141820;font-size:24px;font-weight:600;letter-spacing:-0.025em;line-height:1.2;">${params.heading}</h1>
-        ${params.bodyHtml}
-      </td>
-    </tr>
-    <tr>
-      <td style="text-align:center;padding-top:20px;">
-        <p style="margin:0;color:#7c8594;font-size:11.5px;line-height:1.5;">${footer}</p>
+      <td align="center">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:580px;margin:0 auto;padding:48px 24px 64px;text-align:left;">
+          <tr>
+            <td style="padding-bottom:40px;">
+              <img src="${safeLogo}" alt="D smocks" width="150" style="display:block;height:auto;max-width:150px;border:0;outline:none;" />
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <h1 style="margin:0 0 24px;color:#111827;font-size:24px;font-weight:600;letter-spacing:-0.02em;line-height:1.25;">${params.heading}</h1>
+              ${params.bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding-top:32px;">
+              <hr style="border:none;border-top:1px solid #E5E7EB;margin:0 0 32px;" />
+              <p style="margin:0 0 20px;font-size:13px;line-height:22px;color:#6B7280;">
+                Need help? Simply reply to this email to speak with our support team. We&rsquo;re always here for you.
+              </p>
+              <p style="margin:0;font-size:11px;line-height:18px;color:#A1A1AA;text-transform:uppercase;letter-spacing:0.08em;font-weight:500;">
+                &copy; ${year} D smocks<br />Accra, Ghana
+              </p>
+            </td>
+          </tr>
+        </table>
       </td>
     </tr>
   </table>
@@ -68,7 +114,14 @@ function wrapEmailLayout(params: {
 </html>`;
 }
 
-function formatGhs(amount: number, currency = "GHS"): string {
+function renderPrimaryButton(href: string, label: string): string {
+  const safeHref = escapeHtml(href);
+  return `<p style="margin:28px 0;">
+    <a href="${safeHref}" style="display:inline-block;background-color:#111827;color:#FFFFFF;font-size:14px;font-weight:600;padding:12px 24px;border-radius:6px;text-decoration:none;">${escapeHtml(label)}</a>
+  </p>`;
+}
+
+function formatMoney(amount: number, currency = "GHS"): string {
   const prefix = currency === "GHS" ? "GH₵" : `${currency} `;
   return `${prefix}${Number(amount || 0).toFixed(2)}`;
 }
@@ -172,22 +225,22 @@ export async function sendVerificationEmail(params: {
   const firstName = escapeHtml(
     params.fullName.trim().split(/\s+/)[0] || "there",
   );
+  const logoUrl = `${params.appUrl.replace(/\/+$/, "")}/api/media/brand/logo-v2.png`;
   const safeUrl = escapeHtml(params.verifyUrl);
+
   const html = wrapEmailLayout({
-    tag: "ACCOUNT VERIFICATION",
-    eyebrow: "VERIFY EMAIL",
-    heading: `Welcome to D smocks, ${firstName}.`,
+    logoUrl,
+    previewText: "Verify your email address to activate your D smocks account.",
+    heading: "Verify your email",
     bodyHtml: `
-      <p style="margin:0 0 22px;color:#4a5260;font-size:14px;line-height:1.65;">
-        Please confirm your email address to activate your D smocks account and keep your shopping bag and wishlist synced across devices.
+      <p style="margin:0 0 20px;font-size:15px;line-height:26px;color:#4B5563;">Hi ${firstName},</p>
+      <p style="margin:0 0 8px;font-size:15px;line-height:26px;color:#4B5563;">
+        Please confirm your email address to activate your D smocks account and keep your bag and wishlist synced across devices.
       </p>
-      <p style="margin:0 0 24px;text-align:center;">
-        <a href="${safeUrl}" style="display:inline-block;background-color:#0656BE;color:#ffffff;font-size:13.5px;font-weight:600;padding:12px 28px;border-radius:3px;text-decoration:none;">Verify Email Address</a>
-      </p>
-      <hr style="border:none;border-top:1px solid #eceff4;margin:22px 0 18px;" />
-      <p style="margin:0;color:#7c8594;font-size:12px;line-height:1.55;">
-        Or copy and paste this link into your browser:<br />
-        <a href="${safeUrl}" style="color:#0656BE;word-break:break-all;">${safeUrl}</a>
+      ${renderPrimaryButton(params.verifyUrl, "Verify email address")}
+      <p style="margin:0;font-size:13px;line-height:22px;color:#6B7280;">
+        If the button doesn&rsquo;t work, copy and paste this link into your browser:<br />
+        <a href="${safeUrl}" style="color:#111827;text-decoration:underline;word-break:break-all;">${safeUrl}</a>
       </p>
     `,
   });
@@ -196,7 +249,7 @@ export async function sendVerificationEmail(params: {
     to: params.to,
     subject: "Verify your D smocks account",
     html,
-    text: `Welcome to D smocks, ${params.fullName}.\n\nVerify your email address here:\n${params.verifyUrl}`,
+    text: `Hi ${params.fullName},\n\nVerify your email address here:\n${params.verifyUrl}`,
     label: "verification email",
   });
 }
@@ -209,18 +262,20 @@ export async function sendWelcomeEmail(params: {
   const firstName = escapeHtml(
     params.fullName.trim().split(/\s+/)[0] || "there",
   );
-  const shopUrl = escapeHtml(`${params.appUrl.replace(/\/+$/, "")}/shop`);
+  const baseUrl = params.appUrl.replace(/\/+$/, "");
+  const logoUrl = `${baseUrl}/api/media/brand/logo-v2.png`;
+  const shopUrl = `${baseUrl}/shop`;
+
   const html = wrapEmailLayout({
-    tag: "WELCOME",
-    eyebrow: "ACCOUNT CONFIRMED",
-    heading: `You're all set, ${firstName}.`,
+    logoUrl,
+    previewText: "Your D smocks account is ready.",
+    heading: "Welcome to D smocks",
     bodyHtml: `
-      <p style="margin:0 0 22px;color:#4a5260;font-size:14px;line-height:1.65;">
-        Your email is verified and your D smocks account is ready. Explore our handwoven Ghanaian smocks, dresses, bags, and kufi caps.
+      <p style="margin:0 0 20px;font-size:15px;line-height:26px;color:#4B5563;">Hi ${firstName},</p>
+      <p style="margin:0 0 8px;font-size:15px;line-height:26px;color:#4B5563;">
+        Your email is confirmed and your account is ready. You can now browse our handwoven smocks, track deliveries across Ghana, and save pieces to your wishlist.
       </p>
-      <p style="margin:0 0 10px;text-align:center;">
-        <a href="${shopUrl}" style="display:inline-block;background-color:#0656BE;color:#ffffff;font-size:13.5px;font-weight:600;padding:12px 28px;border-radius:3px;text-decoration:none;">Explore the Collection</a>
-      </p>
+      ${renderPrimaryButton(shopUrl, "Browse collection")}
     `,
   });
 
@@ -228,7 +283,7 @@ export async function sendWelcomeEmail(params: {
     to: params.to,
     subject: "Welcome to D smocks",
     html,
-    text: `Welcome to D smocks, ${params.fullName}! Your account is verified.\n\nShop now: ${params.appUrl}/shop`,
+    text: `Hi ${params.fullName},\n\nWelcome to D smocks! Your account is ready.\n\nBrowse collection: ${shopUrl}`,
     label: "welcome email",
   });
 }
@@ -243,34 +298,29 @@ export async function sendAdminOtpEmail(params: {
     params.fullName.trim().split(/\s+/)[0] || "Admin",
   );
   const expiresMinutes = params.expiresMinutes ?? 10;
-  const formattedOtp = `${params.otpCode.slice(0, 3)} ${params.otpCode.slice(3, 6)}`;
+  const logoUrl = await resolveEmailLogoUrl();
+
   const html = wrapEmailLayout({
-    tag: "ADMIN SECURITY · 2FA",
-    eyebrow: "TWO-FACTOR VERIFICATION",
-    heading: `Verify your admin sign-in, ${firstName}.`,
+    logoUrl,
+    previewText: `Your D smocks verification code: ${params.otpCode}`,
+    heading: "Login verification",
     bodyHtml: `
-      <p style="margin:0 0 24px;color:#4a5260;font-size:14px;line-height:1.65;">
-        A sign-in attempt was just made to your D smocks Admin Portal account. Enter the 6-digit one-time verification code below to complete your login.
+      <p style="margin:0 0 20px;font-size:15px;line-height:26px;color:#4B5563;">Hi ${firstName},</p>
+      <p style="margin:0 0 28px;font-size:15px;line-height:26px;color:#4B5563;">
+        We detected a login attempt to the D smocks Admin Portal. Enter the 6-digit verification code below to complete your sign-in:
       </p>
-      <div style="background-color:#f4f7fc;border:1px solid #d5e2f5;border-radius:4px;margin:0 0 22px;padding:20px 16px;text-align:center;">
-        <p style="margin:0 0 8px;color:#0656BE;font-family:${MONO_STACK};font-size:10px;font-weight:600;letter-spacing:0.12em;">ONE-TIME VERIFICATION CODE</p>
-        <p style="margin:0;color:#141820;font-family:${MONO_STACK};font-size:34px;font-weight:700;letter-spacing:0.18em;line-height:1.1;">${escapeHtml(formattedOtp)}</p>
-      </div>
-      <p style="margin:0;color:#4a5260;font-size:13px;line-height:1.55;">
-        This code expires in <strong>${expiresMinutes} minutes</strong> and can only be used once. Do not share this code with anyone.
-      </p>
-      <hr style="border:none;border-top:1px solid #eceff4;margin:24px 0 18px;" />
-      <p style="margin:0;color:#7c8594;font-size:12px;line-height:1.55;">
-        If you did not attempt to sign in to the D smocks Admin Portal, please change your password immediately to keep your store secure.
+      ${renderOtpDigitsGrid(params.otpCode)}
+      <p style="margin:0;font-size:15px;line-height:26px;color:#4B5563;">
+        This code expires in ${expiresMinutes} minutes. If you did not attempt to log in, please ignore this email or change your password immediately.
       </p>
     `,
   });
 
   return sendResendEmail({
     to: params.to,
-    subject: `${params.otpCode} is your D smocks admin sign-in code`,
+    subject: `${params.otpCode} is your D smocks login code`,
     html,
-    text: `Your D smocks admin sign-in verification code is ${params.otpCode}. It expires in ${expiresMinutes} minutes.`,
+    text: `Hi ${params.fullName},\n\nYour D smocks admin verification code is: ${params.otpCode}\n\nThis code expires in ${expiresMinutes} minutes.`,
     label: "admin OTP email",
   });
 }
@@ -285,25 +335,20 @@ export async function sendPasswordResetOtpEmail(params: {
     params.fullName.trim().split(/\s+/)[0] || "there",
   );
   const expiresMinutes = params.expiresMinutes ?? 15;
-  const formattedOtp = `${params.otpCode.slice(0, 3)} ${params.otpCode.slice(3, 6)}`;
+  const logoUrl = await resolveEmailLogoUrl();
+
   const html = wrapEmailLayout({
-    tag: "PASSWORD RESET",
-    eyebrow: "ONE-TIME RESET CODE",
-    heading: `Reset your password, ${firstName}.`,
+    logoUrl,
+    previewText: `Your D smocks password reset code: ${params.otpCode}`,
+    heading: "Reset your password",
     bodyHtml: `
-      <p style="margin:0 0 24px;color:#4a5260;font-size:14px;line-height:1.65;">
-        Enter the 6-digit code below to verify your identity and set a new password for your D smocks account.
+      <p style="margin:0 0 20px;font-size:15px;line-height:26px;color:#4B5563;">Hi ${firstName},</p>
+      <p style="margin:0 0 28px;font-size:15px;line-height:26px;color:#4B5563;">
+        Enter the 6-digit code below to verify your identity and set a new password for your D smocks account:
       </p>
-      <div style="background-color:#f4f7fc;border:1px solid #d5e2f5;border-radius:4px;margin:0 0 22px;padding:20px 16px;text-align:center;">
-        <p style="margin:0 0 8px;color:#0656BE;font-family:${MONO_STACK};font-size:10px;font-weight:600;letter-spacing:0.12em;">RESET VERIFICATION CODE</p>
-        <p style="margin:0;color:#141820;font-family:${MONO_STACK};font-size:34px;font-weight:700;letter-spacing:0.18em;line-height:1.1;">${escapeHtml(formattedOtp)}</p>
-      </div>
-      <p style="margin:0;color:#4a5260;font-size:13px;line-height:1.55;">
-        This code expires in <strong>${expiresMinutes} minutes</strong> and can only be used once.
-      </p>
-      <hr style="border:none;border-top:1px solid #eceff4;margin:24px 0 18px;" />
-      <p style="margin:0;color:#7c8594;font-size:12px;line-height:1.55;">
-        If you didn't request a password reset, you can safely ignore this email.
+      ${renderOtpDigitsGrid(params.otpCode)}
+      <p style="margin:0;font-size:15px;line-height:26px;color:#4B5563;">
+        This code expires in ${expiresMinutes} minutes. If you didn&rsquo;t request a password reset, you can safely ignore this email.
       </p>
     `,
   });
@@ -312,7 +357,7 @@ export async function sendPasswordResetOtpEmail(params: {
     to: params.to,
     subject: `${params.otpCode} is your D smocks password reset code`,
     html,
-    text: `Your D smocks password reset code is ${params.otpCode}. It expires in ${expiresMinutes} minutes.`,
+    text: `Hi ${params.fullName},\n\nYour D smocks password reset code is: ${params.otpCode}\n\nThis code expires in ${expiresMinutes} minutes.`,
     label: "password reset OTP email",
   });
 }
@@ -328,22 +373,21 @@ export async function sendTeamInviteEmail(params: {
   const safeInviter = escapeHtml(params.inviterName || "Admin");
   const safeRole = escapeHtml(params.role);
   const safeUrl = escapeHtml(params.acceptUrl);
+  const logoUrl = await resolveEmailLogoUrl();
 
   const html = wrapEmailLayout({
-    tag: "TEAM INVITATION",
-    eyebrow: "ADMIN PORTAL ACCESS",
-    heading: `You're invited to D smocks, ${safeInvitee}.`,
+    logoUrl,
+    previewText: `You've been invited to join D smocks Admin as ${params.role}.`,
+    heading: "Team invitation",
     bodyHtml: `
-      <p style="margin:0 0 22px;color:#4a5260;font-size:14px;line-height:1.65;">
-        <strong>${safeInviter}</strong> invited you to join the D smocks Admin Portal with the role of <strong>${safeRole}</strong>.
+      <p style="margin:0 0 20px;font-size:15px;line-height:26px;color:#4B5563;">Hi ${safeInvitee},</p>
+      <p style="margin:0 0 8px;font-size:15px;line-height:26px;color:#4B5563;">
+        <strong style="color:#111827;">${safeInviter}</strong> invited you to join the D smocks Admin Portal as <strong style="color:#111827;">${safeRole}</strong>.
       </p>
-      <p style="margin:0 0 24px;text-align:center;">
-        <a href="${safeUrl}" style="display:inline-block;background-color:#0656BE;color:#ffffff;font-size:13.5px;font-weight:600;padding:12px 28px;border-radius:3px;text-decoration:none;">Accept Invitation</a>
-      </p>
-      <hr style="border:none;border-top:1px solid #eceff4;margin:22px 0 18px;" />
-      <p style="margin:0;color:#7c8594;font-size:12px;line-height:1.55;">
+      ${renderPrimaryButton(params.acceptUrl, "Accept invitation")}
+      <p style="margin:0;font-size:13px;line-height:22px;color:#6B7280;">
         Or copy and paste this link into your browser:<br />
-        <a href="${safeUrl}" style="color:#0656BE;word-break:break-all;">${safeUrl}</a>
+        <a href="${safeUrl}" style="color:#111827;text-decoration:underline;word-break:break-all;">${safeUrl}</a>
       </p>
     `,
   });
@@ -363,25 +407,20 @@ export async function sendGuestOrderOtpEmail(params: {
   expiresMinutes?: number;
 }): Promise<EmailSendResult> {
   const expiresMinutes = params.expiresMinutes ?? 10;
-  const formattedOtp = `${params.otpCode.slice(0, 3)} ${params.otpCode.slice(3, 6)}`;
+  const logoUrl = await resolveEmailLogoUrl();
+
   const html = wrapEmailLayout({
-    tag: "ORDER TRACKING",
-    eyebrow: "ONE-TIME VERIFICATION",
+    logoUrl,
+    previewText: `Your D smocks order tracking code: ${params.otpCode}`,
     heading: "Access your orders",
     bodyHtml: `
-      <p style="margin:0 0 24px;color:#4a5260;font-size:14px;line-height:1.65;">
-        Enter the 6-digit code below on the Orders page to view your orders and live delivery status&mdash;no order number or password required.
+      <p style="margin:0 0 20px;font-size:15px;line-height:26px;color:#4B5563;">Hi there,</p>
+      <p style="margin:0 0 28px;font-size:15px;line-height:26px;color:#4B5563;">
+        Enter the 6-digit verification code below on the Orders page to view your orders and live delivery status:
       </p>
-      <div style="background-color:#f4f7fc;border:1px solid #d5e2f5;border-radius:4px;margin:0 0 22px;padding:20px 16px;text-align:center;">
-        <p style="margin:0 0 8px;color:#0656BE;font-family:${MONO_STACK};font-size:10px;font-weight:600;letter-spacing:0.12em;">VERIFICATION CODE</p>
-        <p style="margin:0;color:#141820;font-family:${MONO_STACK};font-size:34px;font-weight:700;letter-spacing:0.18em;line-height:1.1;">${escapeHtml(formattedOtp)}</p>
-      </div>
-      <p style="margin:0;color:#4a5260;font-size:13px;line-height:1.55;">
-        This code expires in <strong>${expiresMinutes} minutes</strong> and can only be used once.
-      </p>
-      <hr style="border:none;border-top:1px solid #eceff4;margin:24px 0 18px;" />
-      <p style="margin:0;color:#7c8594;font-size:12px;line-height:1.55;">
-        If you did not request to view orders for this email address, you can safely ignore this message.
+      ${renderOtpDigitsGrid(params.otpCode)}
+      <p style="margin:0;font-size:15px;line-height:26px;color:#4B5563;">
+        This code expires in ${expiresMinutes} minutes and can only be used once. If you didn&rsquo;t request this code, you can safely ignore this email.
       </p>
     `,
   });
@@ -390,7 +429,7 @@ export async function sendGuestOrderOtpEmail(params: {
     to: params.to,
     subject: `${params.otpCode} is your D smocks order tracking code`,
     html,
-    text: `Your D smocks order tracking verification code is ${params.otpCode}. It expires in ${expiresMinutes} minutes.`,
+    text: `Your D smocks order tracking verification code is: ${params.otpCode}\n\nThis code expires in ${expiresMinutes} minutes.`,
     label: "order tracking OTP email",
   });
 }
@@ -412,51 +451,63 @@ export async function sendOrderReceiptEmail(params: {
   );
   const currency = params.currency || "GHS";
   const safeOrderNum = escapeHtml(params.orderNumber);
-  const safeTrackUrl = escapeHtml(params.trackUrl);
   const safeAddress = escapeHtml(params.deliveryAddress);
+  const logoUrl = await resolveEmailLogoUrl();
 
-  const itemsHtml = params.items
+  const itemRows = params.items
     .map(
       (item) => `
-      <div style="margin-bottom:8px;">
-        <p style="margin:0;color:#141820;font-size:13.5px;font-weight:500;">
-          ${Number(item.quantity || 1)}&times; ${escapeHtml(item.title)}${item.size ? ` (${escapeHtml(item.size)})` : ""}
-        </p>
-        <p style="margin:2px 0 0;color:#4a5260;font-family:${MONO_STACK};font-size:12.5px;">
-          ${escapeHtml(formatGhs(item.unitPrice * item.quantity, currency))}
-        </p>
-      </div>`,
+      <tr>
+        <td style="padding:10px 0;border-bottom:1px solid #F3F4F6;font-size:14px;color:#111827;">
+          ${Number(item.quantity || 1)}&times; ${escapeHtml(item.title)}${item.size ? ` <span style="color:#6B7280;">(${escapeHtml(item.size)})</span>` : ""}
+        </td>
+        <td align="right" style="padding:10px 0;border-bottom:1px solid #F3F4F6;font-size:14px;color:#111827;font-family:${MONO_STACK};white-space:nowrap;">
+          ${escapeHtml(formatMoney(item.unitPrice * item.quantity, currency))}
+        </td>
+      </tr>`,
     )
     .join("");
 
   const html = wrapEmailLayout({
-    tag: "ORDER CONFIRMATION",
-    eyebrow: "PAYMENT RECEIVED",
-    heading: `Thank you, ${firstName}.`,
+    logoUrl,
+    previewText: `Order ${params.orderNumber} confirmed — thank you for shopping with D smocks.`,
+    heading: "Order confirmed",
     bodyHtml: `
-      <p style="margin:0 0 22px;color:#4a5260;font-size:14px;line-height:1.65;">
-        Your order <strong>${safeOrderNum}</strong> has been confirmed and is now being prepared for dispatch. You can track its live status anytime using the button below&mdash;no password needed.
+      <p style="margin:0 0 20px;font-size:15px;line-height:26px;color:#4B5563;">Hi ${firstName},</p>
+      <p style="margin:0 0 8px;font-size:15px;line-height:26px;color:#4B5563;">
+        Thank you for your order <strong style="color:#111827;">${safeOrderNum}</strong>. We&rsquo;ve received your payment and are preparing your items for delivery.
       </p>
-      <p style="margin:0 0 8px;text-align:center;">
-        <a href="${safeTrackUrl}" style="display:inline-block;background-color:#0656BE;color:#ffffff;font-size:13.5px;font-weight:600;padding:12px 28px;border-radius:3px;text-decoration:none;">Track Your Order</a>
+      ${renderPrimaryButton(params.trackUrl, "Track your order")}
+      <div style="background-color:#F9FAFB;border:1px solid #E5E7EB;border-radius:10px;padding:20px;margin:24px 0;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
+          <tbody>
+            ${itemRows}
+            <tr>
+              <td style="padding:12px 0 4px;font-size:13px;color:#6B7280;">Subtotal</td>
+              <td align="right" style="padding:12px 0 4px;font-size:13px;color:#111827;font-family:${MONO_STACK};">${escapeHtml(formatMoney(params.subtotal, currency))}</td>
+            </tr>
+            <tr>
+              <td style="padding:4px 0;font-size:13px;color:#6B7280;">Delivery</td>
+              <td align="right" style="padding:4px 0;font-size:13px;color:#111827;font-family:${MONO_STACK};">${escapeHtml(formatMoney(params.shippingFee, currency))}</td>
+            </tr>
+            <tr>
+              <td style="padding:12px 0 0;border-top:1px solid #E5E7EB;font-size:15px;font-weight:600;color:#111827;">Total paid</td>
+              <td align="right" style="padding:12px 0 0;border-top:1px solid #E5E7EB;font-size:15px;font-weight:700;color:#111827;font-family:${MONO_STACK};">${escapeHtml(formatMoney(params.total, currency))}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin:0;font-size:13px;line-height:22px;color:#6B7280;">
+        <strong style="color:#111827;">Delivery address:</strong><br />
+        ${safeAddress}
       </p>
-      <hr style="border:none;border-top:1px solid #eceff4;margin:22px 0;" />
-      <p style="margin:0 0 10px;color:#6d7685;font-family:${MONO_STACK};font-size:10.5px;font-weight:600;letter-spacing:0.1em;">ITEMS ORDERED</p>
-      ${itemsHtml}
-      <hr style="border:none;border-top:1px solid #eceff4;margin:22px 0;" />
-      <p style="margin:0;color:#6d7685;font-size:13px;">Subtotal: <strong style="color:#141820;font-family:${MONO_STACK};">${escapeHtml(formatGhs(params.subtotal, currency))}</strong></p>
-      <p style="margin:6px 0 0;color:#6d7685;font-size:13px;">Delivery: <strong style="color:#141820;font-family:${MONO_STACK};">${escapeHtml(formatGhs(params.shippingFee, currency))}</strong></p>
-      <p style="margin:10px 0 0;color:#141820;font-size:14px;font-weight:700;">Total Paid: <span style="color:#0656BE;font-family:${MONO_STACK};font-size:16px;">${escapeHtml(formatGhs(params.total, currency))}</span></p>
-      <hr style="border:none;border-top:1px solid #eceff4;margin:22px 0;" />
-      <p style="margin:0 0 6px;color:#6d7685;font-family:${MONO_STACK};font-size:10.5px;font-weight:600;letter-spacing:0.1em;">DELIVERY ADDRESS</p>
-      <p style="margin:0;color:#4a5260;font-size:13px;line-height:1.55;">${safeAddress}</p>
     `,
   });
 
   const itemsText = params.items
     .map(
       (i) =>
-        `- ${i.quantity}x ${i.title}${i.size ? ` (${i.size})` : ""}: ${formatGhs(i.unitPrice * i.quantity, currency)}`,
+        `- ${i.quantity}x ${i.title}${i.size ? ` (${i.size})` : ""}: ${formatMoney(i.unitPrice * i.quantity, currency)}`,
     )
     .join("\n");
 
@@ -464,7 +515,7 @@ export async function sendOrderReceiptEmail(params: {
     to: params.to,
     subject: `Order ${params.orderNumber} confirmed — D smocks`,
     html,
-    text: `Thank you, ${params.customerName}!\n\nYour order ${params.orderNumber} is confirmed.\n\nItems:\n${itemsText}\n\nTotal Paid: ${formatGhs(params.total, currency)}\nDelivery: ${params.deliveryAddress}\n\nTrack your order: ${params.trackUrl}`,
+    text: `Hi ${params.customerName},\n\nYour order ${params.orderNumber} is confirmed.\n\nItems:\n${itemsText}\n\nTotal paid: ${formatMoney(params.total, currency)}\nDelivery address: ${params.deliveryAddress}\n\nTrack your order: ${params.trackUrl}`,
     label: "order receipt email",
   });
 }
