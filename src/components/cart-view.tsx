@@ -67,29 +67,9 @@ export function CartView() {
 
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
-  const [checkoutStatus, setCheckoutStatus] = useState<
-    "standard" | "member" | null
-  >(null);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [checkoutStatus, setCheckoutStatus] = useState<boolean>(false);
 
   const listRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetch("/api/auth/me", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload: { authenticated?: boolean } | null) => {
-        if (!cancelled) {
-          setIsAuthenticated(Boolean(payload?.authenticated));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setIsAuthenticated(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (!openDropdown) return;
@@ -221,9 +201,9 @@ export function CartView() {
     setAppliedPromo(trimmed);
   };
 
-  const handleCheckout = (mode: "standard" | "member") => {
+  const handleCheckout = () => {
     if (summary.totalCount === 0) return;
-    setCheckoutStatus(mode);
+    setCheckoutStatus(true);
     router.push("/checkout");
   };
 
@@ -635,15 +615,15 @@ export function CartView() {
               </form>
             </div>
 
-            {/* Full-Width Action Buttons */}
+            {/* Full-Width Checkout Action */}
             <div className="mt-5 flex flex-col gap-3">
               <button
                 type="button"
                 disabled={summary.totalCount === 0}
-                onClick={() => handleCheckout("standard")}
+                onClick={handleCheckout}
                 className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[3px] bg-primary font-mono text-[12px] font-semibold tracking-[0.08em] text-primary-foreground uppercase transition-[transform,background-color,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#054aa3]"
               >
-                {checkoutStatus === "standard" ? (
+                {checkoutStatus ? (
                   <>
                     <MdCheck className="size-4" />
                     <span>{t.cart.proceedToCheckout}</span>
@@ -652,24 +632,6 @@ export function CartView() {
                   <span>{t.cart.proceedToCheckout}</span>
                 )}
               </button>
-
-              {isAuthenticated === false && (
-                <button
-                  type="button"
-                  disabled={summary.totalCount === 0}
-                  onClick={() => handleCheckout("member")}
-                  className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[3px] border border-[#dfe4ed] bg-surface font-mono text-[12px] font-semibold tracking-[0.08em] text-[#181d25] uppercase transition-[transform,border-color,color,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 [@media(hover:hover)_and_(pointer:fine)]:hover:border-primary [@media(hover:hover)_and_(pointer:fine)]:hover:text-primary"
-                >
-                  {checkoutStatus === "member" ? (
-                    <>
-                      <MdCheck className="size-4" />
-                      <span>{t.cart.memberCheckout}</span>
-                    </>
-                  ) : (
-                    <span>{t.cart.memberCheckout}</span>
-                  )}
-                </button>
-              )}
             </div>
           </div>
         </aside>
