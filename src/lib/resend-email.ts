@@ -47,9 +47,9 @@ function renderOtpDigitsGrid(otpCode: string): string {
     .map((digit, index) => {
       const spacer =
         index < digits.length - 1
-          ? '<td style="width:10px;" aria-hidden="true"></td>'
+          ? '<td style="width:8px;" aria-hidden="true"></td>'
           : "";
-      return `<td align="center" valign="middle" style="width:52px;height:62px;background-color:#FFFFFF;border:1.5px solid #D1D5DB;border-radius:10px;font-size:32px;font-weight:700;color:#111827;font-family:${MONO_STACK};text-align:center;line-height:60px;">${escapeHtml(digit)}</td>${spacer}`;
+      return `<td align="center" valign="middle" style="width:44px;height:52px;background-color:#FFFFFF;border:1.5px solid #D1D5DB;border-radius:10px;font-size:32px;font-weight:800;color:#111827;font-family:${MONO_STACK};text-align:center;line-height:50px;">${escapeHtml(digit)}</td>${spacer}`;
     })
     .join("");
 
