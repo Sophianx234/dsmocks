@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { VerifyEmailView } from "@/components/verify-email-view";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: "Verify Email | D smocks",
+  title: "Verify Email",
   description: "Confirm your email address to activate your D smocks account.",
+  robots: NOINDEX_ROBOTS,
 };
 
 export default function VerifyEmailPage() {

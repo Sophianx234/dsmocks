@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { CartView } from "@/components/cart-view";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: "Your Bag | D smocks",
+  title: "Your Bag",
   description: "Review your selected handwoven D smocks garments and checkout.",
+  robots: NOINDEX_ROBOTS,
 };
 
 export default function CartPage() {

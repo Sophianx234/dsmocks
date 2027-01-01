@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "About Us | D smocks",
+  title: "About Us",
   description:
     "Discover D smocks — authentic handwoven Ghanaian smocks, contemporary silhouettes, careers, corporate orders, and investor information.",
+  alternates: { canonical: "/about" },
 };
 
 export default function AboutPage() {

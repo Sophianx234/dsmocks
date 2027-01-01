@@ -3,9 +3,18 @@ import { ShopCatalog } from "@/components/shop-catalog";
 import { PRODUCT_CATEGORIES, type ProductCategory } from "@/data/products";
 
 export const metadata: Metadata = {
-  title: "Shop | D smocks",
+  title: "Shop Collection",
   description:
-    "Browse authentic handwoven smocks, strip-weave dresses, bags, and accessories.",
+    "Browse authentic handwoven Ghanaian smocks, batakari, strip-weave dresses, handloom bags, and kufi caps with nationwide delivery across Ghana.",
+  alternates: {
+    canonical: "/shop",
+  },
+  openGraph: {
+    title: "Shop Collection | D smocks",
+    description:
+      "Browse authentic handwoven Ghanaian smocks, batakari, strip-weave dresses, handloom bags, and kufi caps.",
+    url: "/shop",
+  },
 };
 
 function resolveCategoryParam(raw: string | undefined): ProductCategory | null {

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AccountView } from "@/components/account-view";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: "My Account | D smocks",
+  title: "My Account",
   description: "Manage your D smocks orders, wishlist, and account settings.",
+  robots: NOINDEX_ROBOTS,
 };
 
 export default function AccountPage() {

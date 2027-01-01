@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "FAQs | D smocks",
+  title: "FAQs",
   description:
     "Frequently asked questions about D smocks orders, sizing, Paystack payments, delivery, and garment care.",
+  alternates: { canonical: "/faqs" },
 };
 
 const FAQS = [

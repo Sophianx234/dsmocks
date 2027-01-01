@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Refund Policy | D smocks",
+  title: "Refund Policy",
   description:
     "Eligibility, timelines, and process for exchanges, returns, and refunds on D smocks orders.",
+  alternates: { canonical: "/refund-policy" },
 };
 
 export default function RefundPolicyPage() {

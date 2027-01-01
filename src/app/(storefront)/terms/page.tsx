@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Terms of Use | D smocks",
+  title: "Terms of Use",
   description: "Terms and conditions governing the use of the D smocks online store.",
+  alternates: { canonical: "/terms" },
 };
 
 export default function TermsPage() {

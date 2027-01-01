@@ -8,9 +8,10 @@ import {
 } from "react-icons/md";
 
 export const metadata: Metadata = {
-  title: "Contact | D smocks",
+  title: "Contact",
   description:
     "Reach the D smocks team for sizing guidance, order tracking, delivery inquiries, and corporate orders.",
+  alternates: { canonical: "/contact" },
 };
 
 const CONTACT_DETAILS = [
