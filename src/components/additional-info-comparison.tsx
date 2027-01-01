@@ -411,13 +411,13 @@ export function AdditionalInfoComparison({
                   </td>
                 </tr>
 
-                {/* Row 4: FREE SHIPPING */}
+                {/* Row 4: FREE DELIVERY */}
                 <tr className="border-b border-[#dfe4ec]">
                   <th
                     scope="row"
                     className="py-5 pr-3 text-left text-[10.5px] leading-[1.35] font-semibold tracking-[0.07em] text-[#181d25] uppercase"
                   >
-                    FREE SHIPPING
+                    FREE DELIVERY
                   </th>
                   <td className="bg-primary/[0.055] px-2 py-5">
                     {freeShippingEnabled ? (

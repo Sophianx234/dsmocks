@@ -1065,7 +1065,7 @@ function CheckoutViewForm({
                 </div>
               </section>
 
-              {/* 3. Shipping method */}
+              {/* 3. Delivery method */}
               <section
                 aria-labelledby="checkout-shipping-heading"
                 className="mt-8"
@@ -1074,7 +1074,7 @@ function CheckoutViewForm({
                   id="checkout-shipping-heading"
                   className="text-[16px] font-semibold tracking-[-0.01em] text-[#141820]"
                 >
-                  Shipping method
+                  Delivery method
                 </h2>
 
                 {!hasAddressForShipping ? (
@@ -1103,7 +1103,7 @@ function CheckoutViewForm({
                 ) : (
                   <div
                     role="radiogroup"
-                    aria-label="Shipping method"
+                    aria-label="Delivery method"
                     className="mt-3 overflow-hidden rounded-[4px] border border-[#d6dce6] bg-surface"
                   >
                     <button
@@ -1233,7 +1233,7 @@ function CheckoutViewForm({
                   aria-label="Billing address preference"
                   className="mt-3.5 overflow-hidden rounded-[4px] border border-[#d6dce6] bg-surface"
                 >
-                  {/* Option 1: Same as shipping address */}
+                  {/* Option 1: Same as delivery address */}
                   <button
                     type="button"
                     role="radio"
@@ -1256,7 +1256,7 @@ function CheckoutViewForm({
                         <span className="size-2 rounded-full bg-primary" />
                       )}
                     </span>
-                    <span>Same as shipping address</span>
+                    <span>Same as Delivery address</span>
                   </button>
 
                   {/* Option 2: Use a different billing address */}
@@ -1478,7 +1478,7 @@ function CheckoutViewForm({
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <span className="text-[#2b313b]">Shipping</span>
+                  <span className="text-[#2b313b]">Delivery</span>
                   {shippingCost === null ? (
                     <span className="text-[13px] text-[#6d7685]">
                       Calculated at next step

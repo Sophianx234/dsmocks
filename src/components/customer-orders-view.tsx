@@ -841,7 +841,7 @@ export function CustomerOrdersView() {
               ))}
             </ul>
 
-            {/* Subtotal, Shipping Charge, Tax Fee & Total */}
+            {/* Subtotal, Delivery Fee, Tax Fee & Total */}
             <div className="mt-2 flex flex-col gap-3.5 border-t border-[#eceff4] pt-6 text-[14px]">
               <div className="flex items-center justify-between text-[#5c6574]">
                 <span>{t.orders.subtotal}</span>

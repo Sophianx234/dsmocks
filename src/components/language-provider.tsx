@@ -271,7 +271,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       },
     },
     services: {
-      freeShippingTitle: "Free Shipping",
+      freeShippingTitle: "Free Delivery",
       freeShippingDesc: "Complimentary delivery on all handwoven smocks and sets",
       supportTitle: "Support 24/7",
       supportDesc: "Dedicated sizing and order assistance around the clock",
@@ -347,7 +347,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       delivered: "Delivered",
       orderItems: "Order Items",
       subtotal: "Subtotal",
-      shippingCharge: "Shipping Charge",
+      shippingCharge: "Delivery Fee",
       taxFee: "Tax Fee",
       total: "Total",
       printInvoice: "Print Invoice",

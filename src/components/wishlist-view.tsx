@@ -33,8 +33,8 @@ const FALLBACK_DATES = [
 
 const SERVICE_HIGHLIGHTS = [
   {
-    title: "Free Shipping",
-    subtitle: "Free shipping for order above £180",
+    title: "Free Delivery",
+    subtitle: "Reliable delivery across all 16 regions of Ghana",
     Icon: MdOutlineLocalShipping,
   },
   {
