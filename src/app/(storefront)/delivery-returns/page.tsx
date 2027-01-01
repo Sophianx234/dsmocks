@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Delivery & Returns",
   description:
-    "Shipping timelines across Ghana, Premier Delivery options, and our returns and exchanges policy.",
+    "Delivery timelines to different regions within Ghana , Premier Delivery options, and our returns and exchanges policy.",
   alternates: { canonical: "/delivery-returns" },
 };
 

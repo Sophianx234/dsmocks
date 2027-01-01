@@ -450,7 +450,7 @@ export function PaymentSuccessView() {
               </dd>
             </div>
             <div className="flex items-center justify-between gap-6">
-              <dt className="text-[#5c6574]">Shipping:</dt>
+              <dt className="text-[#5c6574]">Delivery:</dt>
               <dd className="font-mono font-semibold text-[#141820] tabular-nums">
                 {order.shippingFee > 0
                   ? formatMoney(order.currency, order.shippingFee)

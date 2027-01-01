@@ -1615,7 +1615,7 @@ export function AdminCustomersView() {
 
               <div className="col-span-2 rounded-[3px] border border-[#eff2f6] p-3">
                 <dt className="text-[11px] text-muted-foreground">
-                  Primary Shipping Location
+                  Primary Delivery Location
                 </dt>
                 <dd className="mt-0.5 font-medium text-[#141820]">
                   {inspectedCustomer.location}
