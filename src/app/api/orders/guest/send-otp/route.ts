@@ -1,9 +1,17 @@
 import { NextResponse } from "next/server";
 import { createGuestOrderOtp } from "@/lib/guest-order-auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { sendGuestOrderOtpEmail } from "@/lib/resend-email";
 import { listPlacedOrdersFromServer } from "@/lib/server-order-ledger";
 
 export async function POST(request: Request) {
+  const limited = checkRateLimit(request, {
+    key: "orders:guest-send-otp",
+    limit: 5,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
+
   let body: { email?: string } = {};
   try {
     body = (await request.json()) as { email?: string };

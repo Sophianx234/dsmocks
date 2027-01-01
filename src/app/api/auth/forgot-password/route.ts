@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { maskEmailAddress } from "@/lib/auth-crypto";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { sendPasswordResetOtpEmail } from "@/lib/resend-email";
 import {
   createOtpChallenge,
@@ -8,6 +9,13 @@ import {
 } from "@/lib/server-auth-store";
 
 export async function POST(request: Request) {
+  const limited = checkRateLimit(request, {
+    key: "auth:forgot-password",
+    limit: 5,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
+
   let body: { email?: string };
   try {
     body = (await request.json()) as { email?: string };

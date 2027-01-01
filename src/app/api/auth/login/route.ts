@@ -4,6 +4,7 @@ import {
   maskEmailAddress,
   verifyPassword,
 } from "@/lib/auth-crypto";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { sendAdminOtpEmail } from "@/lib/resend-email";
 import {
   createOtpChallenge,
@@ -18,6 +19,13 @@ interface LoginRequestBody {
 }
 
 export async function POST(request: Request) {
+  const limited = checkRateLimit(request, {
+    key: "auth:login",
+    limit: 15,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
+
   let body: LoginRequestBody;
   try {
     body = (await request.json()) as LoginRequestBody;

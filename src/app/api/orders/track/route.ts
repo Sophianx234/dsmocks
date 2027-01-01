@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { listPlacedOrdersFromServer } from "@/lib/server-order-ledger";
 
 function normalizeOrderNumber(value: string): string {
@@ -6,6 +7,13 @@ function normalizeOrderNumber(value: string): string {
 }
 
 export async function GET(request: Request) {
+  const limited = checkRateLimit(request, {
+    key: "orders:track",
+    limit: 20,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
+
   const { searchParams } = new URL(request.url);
   const rawOrderNumber = searchParams.get("orderNumber") || "";
   const rawEmail = searchParams.get("email") || "";

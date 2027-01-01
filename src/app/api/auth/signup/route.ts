@@ -3,6 +3,7 @@ import {
   buildSessionCookieHeader,
   hashPassword,
 } from "@/lib/auth-crypto";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   resolveAuthAppUrl,
   sendVerificationEmail,
@@ -23,6 +24,13 @@ interface SignupRequestBody {
 }
 
 export async function POST(request: Request) {
+  const limited = checkRateLimit(request, {
+    key: "auth:signup",
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
+
   let body: SignupRequestBody;
   try {
     body = (await request.json()) as SignupRequestBody;

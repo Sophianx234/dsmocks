@@ -3,6 +3,7 @@ import {
   verifyGuestOrderOtp,
   verifyOrderTrackingToken,
 } from "@/lib/guest-order-auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { listPlacedOrdersFromServer } from "@/lib/server-order-ledger";
 
 function projectGuestOrders(
@@ -63,6 +64,13 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const limited = checkRateLimit(request, {
+    key: "orders:guest-verify-otp",
+    limit: 15,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
+
   let body: { email?: string; code?: string } = {};
   try {
     body = (await request.json()) as { email?: string; code?: string };
