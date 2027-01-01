@@ -16,9 +16,11 @@ export interface ReceiptLineItem {
 
 const DEFAULT_FROM_ADDRESS = "D smocks <onboarding@resend.dev>";
 const FONT_STACK =
-  '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const HEADING_FONT_STACK =
+  '"Plus Jakarta Sans", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 const MONO_STACK =
-  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+  '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
 function escapeHtml(value: string): string {
   return String(value ?? "")
@@ -77,6 +79,9 @@ function wrapEmailLayout(params: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body style="margin:0;padding:0;background-color:#FFFFFF;font-family:${FONT_STACK};color:#4B5563;">
   ${previewBlock}
@@ -91,7 +96,7 @@ function wrapEmailLayout(params: {
           </tr>
           <tr>
             <td>
-              <h1 style="margin:0 0 24px;color:#111827;font-size:24px;font-weight:600;letter-spacing:-0.02em;line-height:1.25;">${params.heading}</h1>
+              <h1 style="margin:0 0 24px;color:#111827;font-family:${HEADING_FONT_STACK};font-size:24px;font-weight:600;letter-spacing:-0.02em;line-height:1.25;">${params.heading}</h1>
               ${params.bodyHtml}
             </td>
           </tr>
