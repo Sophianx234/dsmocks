@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { readSessionTokenFromRequest } from "@/lib/auth-crypto";
+import { requireAdminSession, requirePermission } from "@/lib/admin-auth";
 import { resolveAuthAppUrl, sendTeamInviteEmail } from "@/lib/resend-email";
-import { getSessionWithUser } from "@/lib/server-auth-store";
 import {
   createTeamInvite,
   listTeamInvites,
@@ -17,44 +16,21 @@ const ALLOWED_ROLES = new Set<TeamInviteRole>([
 ]);
 
 export async function GET(request: Request) {
-  const token = readSessionTokenFromRequest(request);
-  if (!token) {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorized" },
-      { status: 401 },
-    );
-  }
-  const sessionData = await getSessionWithUser(token);
-  if (!sessionData) {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorized" },
-      { status: 401 },
-    );
-  }
+  const auth = await requireAdminSession(request);
+  if (!auth.ok) return auth.response;
 
   const invites = await listTeamInvites();
   return NextResponse.json({
     ok: true,
-    isAdmin: sessionData.user.role === "admin",
+    isAdmin: auth.role === "admin",
     invites,
   });
 }
 
 export async function POST(request: Request) {
-  const token = readSessionTokenFromRequest(request);
-  if (!token) {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorized" },
-      { status: 401 },
-    );
-  }
-  const sessionData = await getSessionWithUser(token);
-  if (!sessionData || sessionData.user.role !== "admin") {
-    return NextResponse.json(
-      { ok: false, error: "Only admins can invite team members." },
-      { status: 403 },
-    );
-  }
+  const auth = await requirePermission(request, "team:manage");
+  if (!auth.ok) return auth.response;
+  const sessionData = { user: auth.user };
 
   let body: { name?: string; email?: string; role?: string } = {};
   try {
@@ -115,20 +91,8 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const token = readSessionTokenFromRequest(request);
-  if (!token) {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorized" },
-      { status: 401 },
-    );
-  }
-  const sessionData = await getSessionWithUser(token);
-  if (!sessionData || sessionData.user.role !== "admin") {
-    return NextResponse.json(
-      { ok: false, error: "Only admins can revoke invitations." },
-      { status: 403 },
-    );
-  }
+  const auth = await requirePermission(request, "team:manage");
+  if (!auth.ok) return auth.response;
 
   const url = new URL(request.url);
   const id = url.searchParams.get("id")?.trim() || "";

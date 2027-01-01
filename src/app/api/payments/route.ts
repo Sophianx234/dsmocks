@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { requireAdminSession } from "@/lib/admin-auth";
+import { requirePermission } from "@/lib/admin-auth";
 import { listRecordedPaymentsFromServer } from "@/lib/server-order-ledger";
 
 export async function GET(request: Request) {
-  const auth = await requireAdminSession(request);
+  const auth = await requirePermission(request, "payments:read");
   if (!auth.ok) return auth.response;
 
   const { source, payments } = await listRecordedPaymentsFromServer();

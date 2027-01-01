@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdminSession } from "@/lib/admin-auth";
+import { requirePermission } from "@/lib/admin-auth";
 import {
   getDeliverySettingsFromServer,
   saveDeliverySettingsOnServer,
@@ -18,7 +18,7 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
-  const auth = await requireAdminSession(request);
+  const auth = await requirePermission(request, "delivery:write");
   if (!auth.ok) return auth.response;
 
   let body: {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { readSessionTokenFromRequest } from "@/lib/auth-crypto";
-import { getSessionWithUser } from "@/lib/server-auth-store";
+import { requirePermission } from "@/lib/admin-auth";
+import { hasPermission } from "@/lib/rbac";
 import {
   deleteOrderOnServer,
   listPlacedOrdersFromServer,
@@ -19,7 +19,7 @@ const ALLOWED_ORDER_STATUSES = new Set([
 ]);
 
 export async function GET(request: Request) {
-  const token = readSessionTokenFromRequest(request);
+  const token = (await import("@/lib/auth-crypto")).readSessionTokenFromRequest(request);
   if (!token) {
     return NextResponse.json(
       {
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const sessionData = await getSessionWithUser(token);
+  const sessionData = await (await import("@/lib/server-auth-store")).getSessionWithUser(token);
   if (!sessionData) {
     return NextResponse.json(
       {
@@ -45,15 +45,16 @@ export async function GET(request: Request) {
     );
   }
 
-  const isTeamMember = sessionData.user.role !== "customer";
+  const canReadAllOrders = hasPermission(sessionData.user.role, "orders:read");
+  const canReadPayments = hasPermission(sessionData.user.role, "payments:read");
   const [{ source, orders }, { payments }] = await Promise.all([
     listPlacedOrdersFromServer(),
-    isTeamMember
+    canReadPayments
       ? listRecordedPaymentsFromServer()
       : Promise.resolve({ source: "scoped" as const, payments: [] }),
   ]);
 
-  if (!isTeamMember) {
+  if (!canReadAllOrders) {
     const userEmail = sessionData.user.email.trim().toLowerCase();
     const scopedOrders = orders.filter(
       (order) => order.customerEmail.trim().toLowerCase() === userEmail,
@@ -75,21 +76,8 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const token = readSessionTokenFromRequest(request);
-  if (!token) {
-    return NextResponse.json(
-      { ok: false, error: "Authentication required." },
-      { status: 401 },
-    );
-  }
-
-  const sessionData = await getSessionWithUser(token);
-  if (!sessionData || sessionData.user.role === "customer") {
-    return NextResponse.json(
-      { ok: false, error: "Admin access required." },
-      { status: 403 },
-    );
-  }
+  const auth = await requirePermission(request, "orders:update");
+  if (!auth.ok) return auth.response;
 
   let body: { orderId?: string; status?: string } = {};
   try {
@@ -121,21 +109,8 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const token = readSessionTokenFromRequest(request);
-  if (!token) {
-    return NextResponse.json(
-      { ok: false, error: "Authentication required." },
-      { status: 401 },
-    );
-  }
-
-  const sessionData = await getSessionWithUser(token);
-  if (!sessionData || sessionData.user.role === "customer") {
-    return NextResponse.json(
-      { ok: false, error: "Admin access required." },
-      { status: 403 },
-    );
-  }
+  const auth = await requirePermission(request, "orders:delete");
+  if (!auth.ok) return auth.response;
 
   const url = new URL(request.url);
   let orderId = url.searchParams.get("orderId")?.trim() || "";

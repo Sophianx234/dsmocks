@@ -4,7 +4,7 @@ import type { CreatePdpProductPayload } from "@/app/api/products/route";
 import { CATALOG_PRODUCTS } from "@/data/products";
 import { getD1Drizzle } from "@/db";
 import { productsTable } from "@/db/schema";
-import { requireAdminSession } from "@/lib/admin-auth";
+import { requirePermission } from "@/lib/admin-auth";
 import {
   deleteProductOnServer,
   getProductBySlugOrIdFromServer,
@@ -37,7 +37,7 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
-  const auth = await requireAdminSession(request);
+  const auth = await requirePermission(request, "products:write");
   if (!auth.ok) return auth.response;
 
   const { slug } = await params;
@@ -83,7 +83,7 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
-  const auth = await requireAdminSession(request);
+  const auth = await requirePermission(request, "products:delete");
   if (!auth.ok) return auth.response;
 
   const { slug } = await params;
@@ -101,7 +101,7 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
-  const auth = await requireAdminSession(request);
+  const auth = await requirePermission(request, "products:write");
   if (!auth.ok) return auth.response;
 
   const { slug: targetParam } = await params;

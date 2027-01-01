@@ -31,6 +31,10 @@ import {
   MdOutlineShoppingCart,
 } from "react-icons/md";
 import { AdminCommandSearch } from "@/components/admin-command-search";
+import {
+  getRequiredPermissionForAdminPath,
+  hasPermission,
+} from "@/lib/rbac";
 import { setCartSyncUser } from "@/data/cart-store";
 import {
   getVerifiedAdminOrdersServerSnapshot,
@@ -410,7 +414,11 @@ export function AdminShell({
           aria-label="Admin navigation"
           className="mt-1 flex flex-col gap-0.5 px-3"
         >
-          {SIDEBAR_ITEMS.map(({ name, href, badge, ActiveIcon, IdleIcon }) => {
+          {SIDEBAR_ITEMS.filter((item) => {
+            if (!adminUser?.role || !item.href) return true;
+            const perm = getRequiredPermissionForAdminPath(item.href);
+            return !perm || hasPermission(adminUser.role, perm);
+          }).map(({ name, href, badge, ActiveIcon, IdleIcon }) => {
             const isActive = activeSection === name;
             const Icon = isActive ? ActiveIcon : IdleIcon;
 

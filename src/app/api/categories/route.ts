@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { readSessionTokenFromRequest } from "@/lib/auth-crypto";
-import { getSessionWithUser } from "@/lib/server-auth-store";
+import { requirePermission } from "@/lib/admin-auth";
 import {
   addCategoryOnServer,
   deleteCategoryOnServer,
@@ -9,21 +8,8 @@ import {
 } from "@/lib/server-categories-store";
 
 async function requireAdmin(request: Request) {
-  const token = readSessionTokenFromRequest(request);
-  if (!token) {
-    return NextResponse.json(
-      { ok: false, error: "Authentication required." },
-      { status: 401 },
-    );
-  }
-  const sessionData = await getSessionWithUser(token);
-  if (!sessionData || sessionData.user.role === "customer") {
-    return NextResponse.json(
-      { ok: false, error: "Admin access required." },
-      { status: 403 },
-    );
-  }
-  return null;
+  const auth = await requirePermission(request, "categories:write");
+  return auth.ok ? null : auth.response;
 }
 
 export async function GET() {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getD1Drizzle } from "@/db";
 import { productsTable } from "@/db/schema";
-import { requireAdminSession } from "@/lib/admin-auth";
+import { requirePermission } from "@/lib/admin-auth";
 import { listProductsFromServer } from "@/lib/server-product-store";
 import { ensureUniqueProductSlug } from "@/lib/slug";
 
@@ -51,7 +51,7 @@ export interface CreatePdpProductPayload {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdminSession(request);
+  const auth = await requirePermission(request, "products:write");
   if (!auth.ok) return auth.response;
 
   const db = await getD1Drizzle();
