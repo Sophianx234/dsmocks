@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getCloudflareEnv, getD1Drizzle } from "@/db";
 import { mediaAssetsTable } from "@/db/schema";
+import { readSessionTokenFromRequest } from "@/lib/auth-crypto";
+import { getSessionWithUser } from "@/lib/server-auth-store";
 
 interface RouteContext {
   params: Promise<{ key: string[] }>;
@@ -41,7 +43,23 @@ export async function GET(_request: Request, context: RouteContext) {
   });
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
+  const token = readSessionTokenFromRequest(request);
+  if (!token) {
+    return NextResponse.json(
+      { ok: false, error: "Authentication required." },
+      { status: 401 },
+    );
+  }
+
+  const sessionData = await getSessionWithUser(token);
+  if (!sessionData || sessionData.user.role === "customer") {
+    return NextResponse.json(
+      { ok: false, error: "Admin access required." },
+      { status: 403 },
+    );
+  }
+
   const { key } = await context.params;
   const r2Key = key.join("/");
 

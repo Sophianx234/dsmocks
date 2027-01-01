@@ -181,6 +181,7 @@ export function AdminNewProductView({
   const [pendingFilesByUrl, setPendingFilesByUrl] = useState<
     Record<string, File>
   >({});
+  const [removedR2Urls, setRemovedR2Urls] = useState<string[]>([]);
   const [hasUnsavedImages, setHasUnsavedImages] = useState(false);
   const pendingUrlsRef = useRef<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -585,24 +586,39 @@ export function AdminNewProductView({
     beyondCompareValues,
   ]);
 
-  // Stage 1–4 photos locally with instant preview; actual upload happens on Save Changes
+  // Stage up to 4 total photos locally with instant preview; actual upload happens on Save Changes
   const applyUploadedFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
+
     const imageFiles: File[] = [];
-    for (let i = 0; i < Math.min(files.length, 4); i++) {
+    for (let i = 0; i < files.length; i++) {
       if (files[i].type.startsWith("image/")) {
         imageFiles.push(files[i]);
       }
     }
     if (imageFiles.length === 0) return;
 
-    const newEntries: Array<{ url: string; file: File }> = imageFiles.map(
-      (file) => {
+    const emptySlots = ([0, 1, 2, 3] as const).filter(
+      (idx) => galleryImages[idx].trim().length === 0,
+    );
+
+    if (emptySlots.length === 0) {
+      setFormError(
+        "Maximum of 4 images reached — remove one image before adding another.",
+      );
+      return;
+    }
+
+    setFormError(null);
+    const filesToAttach = imageFiles.slice(0, emptySlots.length);
+    const skippedCount = imageFiles.length - filesToAttach.length;
+
+    const newEntries: Array<{ url: string; file: File; slotIdx: 0 | 1 | 2 | 3 }> =
+      filesToAttach.map((file, i) => {
         const previewUrl = URL.createObjectURL(file);
         pendingUrlsRef.current.add(previewUrl);
-        return { url: previewUrl, file };
-      },
-    );
+        return { url: previewUrl, file, slotIdx: emptySlots[i] };
+      });
 
     setPendingFilesByUrl((prev) => {
       const next = { ...prev };
@@ -614,31 +630,18 @@ export function AdminNewProductView({
 
     setGalleryImages((prev) => {
       const next: [string, string, string, string] = [...prev];
-      if (newEntries.length === 1) {
-        const replaced = next[activeSlotIndex];
-        if (replaced && replaced.startsWith("blob:")) {
-          pendingUrlsRef.current.delete(replaced);
-          URL.revokeObjectURL(replaced);
-        }
-        next[activeSlotIndex] = newEntries[0].url;
-      } else {
-        newEntries.forEach((entry, idx) => {
-          if (idx < 4) {
-            const replaced = next[idx];
-            if (replaced && replaced.startsWith("blob:")) {
-              pendingUrlsRef.current.delete(replaced);
-              URL.revokeObjectURL(replaced);
-            }
-            next[idx] = entry.url;
-          }
-        });
+      for (const entry of newEntries) {
+        next[entry.slotIdx] = entry.url;
       }
       return next;
     });
 
+    setActiveSlotIndex(newEntries[0].slotIdx);
     setHasUnsavedImages(true);
     setR2UploadBadge(
-      `${newEntries.length} ${newEntries.length === 1 ? "image" : "images"} ready — click Save to upload`,
+      skippedCount > 0
+        ? `Added ${newEntries.length} ${newEntries.length === 1 ? "image" : "images"} (max 4 reached; ${skippedCount} skipped) — click Save to upload`
+        : `${newEntries.length} ${newEntries.length === 1 ? "image" : "images"} ready — click Save to upload`,
     );
   };
 
@@ -656,6 +659,10 @@ export function AdminNewProductView({
         delete next[removedUrl];
         return next;
       });
+    } else if (removedUrl && removedUrl.startsWith("/api/media/")) {
+      setRemovedR2Urls((prev) =>
+        prev.includes(removedUrl) ? prev : [...prev, removedUrl],
+      );
     }
 
     setGalleryImages((prev) => {
@@ -674,8 +681,13 @@ export function AdminNewProductView({
       return prev > slotIdx ? ((prev - 1) as 0 | 1 | 2 | 3) : prev;
     });
 
+    setFormError(null);
     setHasUnsavedImages(true);
-    setR2UploadBadge("Image removed — click Save to apply changes");
+    setR2UploadBadge(
+      removedUrl && removedUrl.startsWith("/api/media/")
+        ? "Image marked for removal from storage — click Save to apply"
+        : "Image removed — click Save to apply changes",
+    );
   };
 
   const toggleColorOption = (option: ProductDetailColorOption) => {
@@ -973,6 +985,23 @@ export function AdminNewProductView({
         cleanedGallery[3] ?? "",
       ]);
     }
+
+    // Delete any removed/replaced R2 images after product save succeeds
+    if (removedR2Urls.length > 0) {
+      const remainingSet = new Set(cleanedGallery);
+      const toDelete = removedR2Urls.filter(
+        (url) => url.startsWith("/api/media/") && !remainingSet.has(url),
+      );
+      await Promise.allSettled(
+        toDelete.map((url) =>
+          fetch(url, {
+            method: "DELETE",
+          }),
+        ),
+      );
+      setRemovedR2Urls([]);
+    }
+
     setHasUnsavedImages(false);
     setR2UploadBadge(null);
 
@@ -1199,13 +1228,29 @@ export function AdminNewProductView({
 
                     <button
                       type="button"
-                      disabled={isUploadingMedia || isSaving}
+                      disabled={
+                        isUploadingMedia ||
+                        isSaving ||
+                        galleryImages.filter((u) => u.trim().length > 0)
+                          .length >= 4
+                      }
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] border border-[#dfe4ed] bg-[#f4f6f9] px-3 text-[11.5px] font-semibold text-[#181d25] transition-colors hover:border-primary hover:text-primary disabled:opacity-55"
+                      title={
+                        galleryImages.filter((u) => u.trim().length > 0)
+                          .length >= 4
+                          ? "Maximum of 4 images reached — remove one to add another"
+                          : "Add up to 4 product images"
+                      }
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] border border-[#dfe4ed] bg-[#f4f6f9] px-3 text-[11.5px] font-semibold text-[#181d25] transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
                     >
                       <MdOutlineFileUpload className="size-4" />
                       <span>
-                        {isUploadingMedia ? "Uploading..." : "Add Image"}
+                        {isUploadingMedia
+                          ? "Uploading..."
+                          : galleryImages.filter((u) => u.trim().length > 0)
+                                .length >= 4
+                            ? "Max 4 Images"
+                            : "Add Image"}
                       </span>
                     </button>
 
@@ -1410,6 +1455,24 @@ export function AdminNewProductView({
                         onChange={(e) => {
                           const chosen = e.target.value;
                           if (!chosen) return;
+                          const prevUrl = galleryImages[activeSlotIndex];
+                          if (prevUrl && prevUrl.startsWith("/api/media/")) {
+                            setRemovedR2Urls((prev) =>
+                              prev.includes(prevUrl) ? prev : [...prev, prevUrl],
+                            );
+                          } else if (prevUrl && prevUrl.startsWith("blob:")) {
+                            pendingUrlsRef.current.delete(prevUrl);
+                            try {
+                              URL.revokeObjectURL(prevUrl);
+                            } catch {
+                              // Ignore revoke errors
+                            }
+                            setPendingFilesByUrl((prev) => {
+                              const next = { ...prev };
+                              delete next[prevUrl];
+                              return next;
+                            });
+                          }
                           setGalleryImages((prev) => {
                             const next: [string, string, string, string] = [
                               ...prev,
@@ -1417,6 +1480,7 @@ export function AdminNewProductView({
                             next[activeSlotIndex] = chosen;
                             return next;
                           });
+                          setHasUnsavedImages(true);
                         }}
                         className="h-8 w-full cursor-pointer appearance-none rounded-[2px] border border-[#dfe4ed] bg-surface pr-7 pl-2.5 text-[12px] font-medium text-[#141820] focus:border-primary focus:outline-none"
                       >

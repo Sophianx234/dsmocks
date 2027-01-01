@@ -212,7 +212,7 @@ export async function PUT(
 
   const galleryList =
     body.gallery && body.gallery.length > 0
-      ? body.gallery
+      ? body.gallery.filter((u) => typeof u === "string" && u.trim().length > 0).slice(0, 4)
       : [body.primaryImageUrl];
 
   const nowIso = new Date().toISOString();
