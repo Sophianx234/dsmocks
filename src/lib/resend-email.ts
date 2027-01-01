@@ -20,7 +20,7 @@ const FONT_STACK =
 const HEADING_FONT_STACK =
   '"Plus Jakarta Sans", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 const MONO_STACK =
-  '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
 function escapeHtml(value: string): string {
   return String(value ?? "")
@@ -49,11 +49,11 @@ function renderOtpDigitsGrid(otpCode: string): string {
         index < digits.length - 1
           ? '<td style="width:8px;" aria-hidden="true"></td>'
           : "";
-      return `<td align="center" valign="middle" width="46" height="54" style="width:46px;height:54px;background-color:#FFFFFF;border:1.5px solid #D1D5DB;border-radius:10px;text-align:center;vertical-align:middle;"><span style="display:block;font-family:${MONO_STACK};font-size:32px;font-weight:800;color:#111827;line-height:52px;text-align:center;">${escapeHtml(digit)}</span></td>${spacer}`;
+      return `<td align="center" valign="middle" style="width:44px;height:52px;background-color:#FFFFFF;border:1.5px solid #D1D5DB;border-radius:10px;font-size:24px;font-weight:700;color:#111827;font-family:${MONO_STACK};text-align:center;line-height:50px;"><strong style="font-size:24px;font-weight:700;color:#111827;line-height:50px;">${escapeHtml(digit)}</strong></td>${spacer}`;
     })
     .join("");
 
-  return `<div style="background-color:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:28px 16px;margin:0 0 28px;text-align:center;">
+  return `<div style="background-color:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:28px 16px;margin:0 0 32px;text-align:center;">
     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto;border-collapse:separate;">
       <tbody>
         <tr>${cells}</tr>
