@@ -178,7 +178,38 @@ export function AdminNewProductView({
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [r2UploadBadge, setR2UploadBadge] = useState<string | null>(null);
+  const [pendingFilesByUrl, setPendingFilesByUrl] = useState<
+    Record<string, File>
+  >({});
+  const [hasUnsavedImages, setHasUnsavedImages] = useState(false);
+  const pendingUrlsRef = useRef<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Revoke any unrevoked object URLs on unmount to avoid memory leaks
+  useEffect(() => {
+    const urls = pendingUrlsRef.current;
+    return () => {
+      urls.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // Ignore revoke failures
+        }
+      });
+      urls.clear();
+    };
+  }, []);
+
+  // Warn before accidentally leaving with unsaved staged image changes
+  useEffect(() => {
+    if (!hasUnsavedImages) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedImages]);
 
   // Upper Right: PDP Hero Fields
   const [category, setCategory] = useState<ProductCategory>(
@@ -554,8 +585,8 @@ export function AdminNewProductView({
     beyondCompareValues,
   ]);
 
-  // Upload 1–4 photos to Cloudflare R2 (/api/media) with local preview fallback
-  const applyUploadedFiles = async (files: FileList | null) => {
+  // Stage 1–4 photos locally with instant preview; actual upload happens on Save Changes
+  const applyUploadedFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const imageFiles: File[] = [];
     for (let i = 0; i < Math.min(files.length, 4); i++) {
@@ -565,52 +596,86 @@ export function AdminNewProductView({
     }
     if (imageFiles.length === 0) return;
 
-    setIsUploadingMedia(true);
-    setR2UploadBadge(null);
+    const newEntries: Array<{ url: string; file: File }> = imageFiles.map(
+      (file) => {
+        const previewUrl = URL.createObjectURL(file);
+        pendingUrlsRef.current.add(previewUrl);
+        return { url: previewUrl, file };
+      },
+    );
 
-    const resolvedUrls: string[] = [];
-    let storedInR2Count = 0;
-
-    for (const file of imageFiles) {
-      try {
-        const fd = new FormData();
-        fd.append("file", file);
-        const res = await fetch("/api/media", {
-          method: "POST",
-          body: fd,
-        });
-        if (res.ok) {
-          const payload = (await res.json()) as { ok?: boolean; url?: string };
-          if (payload.ok && payload.url) {
-            resolvedUrls.push(payload.url);
-            storedInR2Count += 1;
-            continue;
-          }
-        }
-      } catch {
-        // Fallback to local object URL when running outside workerd
+    setPendingFilesByUrl((prev) => {
+      const next = { ...prev };
+      for (const entry of newEntries) {
+        next[entry.url] = entry.file;
       }
-      resolvedUrls.push(URL.createObjectURL(file));
-    }
+      return next;
+    });
 
     setGalleryImages((prev) => {
       const next: [string, string, string, string] = [...prev];
-      if (resolvedUrls.length === 1) {
-        next[activeSlotIndex] = resolvedUrls[0];
+      if (newEntries.length === 1) {
+        const replaced = next[activeSlotIndex];
+        if (replaced && replaced.startsWith("blob:")) {
+          pendingUrlsRef.current.delete(replaced);
+          URL.revokeObjectURL(replaced);
+        }
+        next[activeSlotIndex] = newEntries[0].url;
       } else {
-        resolvedUrls.forEach((url, idx) => {
-          if (idx < 4) next[idx] = url;
+        newEntries.forEach((entry, idx) => {
+          if (idx < 4) {
+            const replaced = next[idx];
+            if (replaced && replaced.startsWith("blob:")) {
+              pendingUrlsRef.current.delete(replaced);
+              URL.revokeObjectURL(replaced);
+            }
+            next[idx] = entry.url;
+          }
         });
       }
       return next;
     });
 
-    setIsUploadingMedia(false);
-    if (storedInR2Count > 0) {
-      setR2UploadBadge(
-        `Uploaded ${storedInR2Count} ${storedInR2Count === 1 ? "image" : "images"} to Cloudflare R2`,
-      );
+    setHasUnsavedImages(true);
+    setR2UploadBadge(
+      `${newEntries.length} ${newEntries.length === 1 ? "image" : "images"} ready — click Save to upload`,
+    );
+  };
+
+  const handleRemoveImageSlot = (slotIdx: 0 | 1 | 2 | 3) => {
+    const removedUrl = galleryImages[slotIdx];
+    if (removedUrl && removedUrl.startsWith("blob:")) {
+      pendingUrlsRef.current.delete(removedUrl);
+      try {
+        URL.revokeObjectURL(removedUrl);
+      } catch {
+        // Ignore revoke errors
+      }
+      setPendingFilesByUrl((prev) => {
+        const next = { ...prev };
+        delete next[removedUrl];
+        return next;
+      });
     }
+
+    setGalleryImages((prev) => {
+      const kept = prev.filter((_, idx) => idx !== slotIdx && prev[idx].trim().length > 0);
+      const next: [string, string, string, string] = [
+        kept[0] ?? "",
+        kept[1] ?? "",
+        kept[2] ?? "",
+        kept[3] ?? "",
+      ];
+      return next;
+    });
+
+    setActiveSlotIndex((prev) => {
+      if (prev === slotIdx) return 0;
+      return prev > slotIdx ? ((prev - 1) as 0 | 1 | 2 | 3) : prev;
+    });
+
+    setHasUnsavedImages(true);
+    setR2UploadBadge("Image removed — click Save to apply changes");
   };
 
   const toggleColorOption = (option: ProductDetailColorOption) => {
@@ -718,8 +783,64 @@ export function AdminNewProductView({
       return;
     }
 
+    const nonEmptySlots = galleryImages.filter((url) => url.trim().length > 0);
+    if (nonEmptySlots.length === 0) {
+      setFormError("Add at least one product image before saving.");
+      return;
+    }
+
     setFormError(null);
     setIsSaving(true);
+
+    // Upload only newly staged local files right before persisting the product
+    const finalGallery: [string, string, string, string] = [...galleryImages];
+    const stagedEntries = finalGallery
+      .map((url, idx) => ({ url, idx, file: pendingFilesByUrl[url] }))
+      .filter(
+        (entry): entry is { url: string; idx: number; file: File } =>
+          Boolean(entry.url && entry.file),
+      );
+
+    if (stagedEntries.length > 0) {
+      setIsUploadingMedia(true);
+      try {
+        for (const entry of stagedEntries) {
+          const fd = new FormData();
+          fd.append("file", entry.file);
+          const uploadRes = await fetch("/api/media", {
+            method: "POST",
+            body: fd,
+          });
+          if (!uploadRes.ok) {
+            throw new Error(`Failed to upload ${entry.file.name}.`);
+          }
+          const uploadPayload = (await uploadRes.json()) as {
+            ok?: boolean;
+            url?: string;
+            error?: string;
+          };
+          if (!uploadPayload.ok || !uploadPayload.url) {
+            throw new Error(
+              uploadPayload.error || `Failed to upload ${entry.file.name}.`,
+            );
+          }
+          finalGallery[entry.idx] = uploadPayload.url;
+        }
+      } catch (err) {
+        setIsUploadingMedia(false);
+        setIsSaving(false);
+        setFormError(
+          err instanceof Error
+            ? err.message
+            : "Image upload failed. Please try saving again.",
+        );
+        return;
+      }
+      setIsUploadingMedia(false);
+    }
+
+    const cleanedGallery = finalGallery.filter((url) => url.trim().length > 0);
+    const resolvedPrimaryImage = cleanedGallery[0] || finalGallery[0];
 
     const existingCustom = loadCustomAdminProducts();
     const serial = INITIAL_ADMIN_PRODUCTS.length + existingCustom.length + 1;
@@ -745,8 +866,8 @@ export function AdminNewProductView({
       price: parsedPrice,
       compareAtPrice: effectiveCompareAt > 0 ? effectiveCompareAt : undefined,
       shortDescription: shortDescription.trim(),
-      primaryImageUrl: galleryImages[0],
-      gallery: galleryImages,
+      primaryImageUrl: resolvedPrimaryImage,
+      gallery: cleanedGallery,
       colors: selectedColors,
       sizes: selectedSizes,
       tags,
@@ -819,9 +940,13 @@ export function AdminNewProductView({
       stock: visibility === "Hidden" ? 0 : parsedStock,
       sizes: standardSizes.length > 0 ? standardSizes : ["M", "L", "XL"],
       status: mappedStatus,
-      image: galleryImages[0],
+      image: resolvedPrimaryImage,
       updatedAt: "Dec 21, 2026",
-      pdpProduct: savedPdpItem,
+      pdpProduct: {
+        ...savedPdpItem,
+        image: resolvedPrimaryImage,
+        gallery: cleanedGallery,
+      },
     };
 
     if (isEditMode && seedRow) {
@@ -829,6 +954,27 @@ export function AdminNewProductView({
     } else {
       prependCustomAdminProduct(nextAdminRow);
     }
+
+    // Replace temporary blob preview URLs with permanent R2 URLs and revoke old blobs
+    if (stagedEntries.length > 0) {
+      for (const entry of stagedEntries) {
+        pendingUrlsRef.current.delete(entry.url);
+        try {
+          URL.revokeObjectURL(entry.url);
+        } catch {
+          // Ignore revoke failures
+        }
+      }
+      setPendingFilesByUrl({});
+      setGalleryImages([
+        cleanedGallery[0] ?? "",
+        cleanedGallery[1] ?? "",
+        cleanedGallery[2] ?? "",
+        cleanedGallery[3] ?? "",
+      ]);
+    }
+    setHasUnsavedImages(false);
+    setR2UploadBadge(null);
 
     setPersistedToCloudflareD1(d1Saved);
     setSavedProduct(nextAdminRow);
@@ -955,9 +1101,11 @@ export function AdminNewProductView({
               className="inline-flex h-10 cursor-pointer items-center justify-center rounded-[3px] bg-primary px-5.5 text-[13px] font-semibold text-primary-foreground shadow-2xs transition-[transform,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-60 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#054aa3]"
             >
               {isSaving
-                ? isEditMode
-                  ? "Updating..."
-                  : "Publishing..."
+                ? isUploadingMedia
+                  ? "Uploading images..."
+                  : isEditMode
+                    ? "Saving changes..."
+                    : "Publishing..."
                 : isEditMode
                   ? "Save Changes"
                   : "Save Product"}
@@ -1051,15 +1199,13 @@ export function AdminNewProductView({
 
                     <button
                       type="button"
-                      disabled={isUploadingMedia}
+                      disabled={isUploadingMedia || isSaving}
                       onClick={() => fileInputRef.current?.click()}
                       className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] border border-[#dfe4ed] bg-[#f4f6f9] px-3 text-[11.5px] font-semibold text-[#181d25] transition-colors hover:border-primary hover:text-primary disabled:opacity-55"
                     >
                       <MdOutlineFileUpload className="size-4" />
                       <span>
-                        {isUploadingMedia
-                          ? "Uploading to R2..."
-                          : "Upload R2 Media"}
+                        {isUploadingMedia ? "Uploading..." : "Add Image"}
                       </span>
                     </button>
 
@@ -1069,7 +1215,8 @@ export function AdminNewProductView({
                       accept="image/*"
                       multiple
                       onChange={(e) => {
-                        void applyUploadedFiles(e.target.files);
+                        applyUploadedFiles(e.target.files);
+                        e.target.value = "";
                       }}
                       className="hidden"
                     />
@@ -1097,17 +1244,49 @@ export function AdminNewProductView({
                       isDraggingOver ? "ring-2 ring-primary" : ""
                     }`}
                   >
-                    <Image
-                      src={galleryImages[activeSlotIndex]}
-                      alt={`${title || "Product"} — slot ${activeSlotIndex + 1}`}
-                      width={900}
-                      height={1000}
-                      unoptimized={
-                        galleryImages[activeSlotIndex].startsWith("blob:") ||
-                        galleryImages[activeSlotIndex].startsWith("/api/media/")
-                      }
-                      className="h-full w-full object-cover object-center"
-                    />
+                    {galleryImages[activeSlotIndex] ? (
+                      <Image
+                        src={galleryImages[activeSlotIndex]}
+                        alt={`${title || "Product"} — slot ${activeSlotIndex + 1}`}
+                        width={900}
+                        height={1000}
+                        unoptimized={
+                          galleryImages[activeSlotIndex].startsWith("blob:") ||
+                          galleryImages[activeSlotIndex].startsWith("/api/media/")
+                        }
+                        className="h-full w-full object-cover object-center"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex h-full w-full cursor-pointer flex-col items-center justify-center gap-2 px-6 text-center text-[#6d7685] transition-colors hover:text-primary"
+                      >
+                        <MdOutlineFileUpload className="size-8" />
+                        <span className="text-[13px] font-semibold">
+                          Click Add Image or drag &amp; drop photos here
+                        </span>
+                      </button>
+                    )}
+
+                    {galleryImages[activeSlotIndex] && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImageSlot(activeSlotIndex)}
+                        aria-label={`Remove image in slot ${activeSlotIndex + 1}`}
+                        title="Remove image"
+                        className="absolute top-3.5 right-3.5 z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-[2px] bg-[#141820]/75 text-white shadow-sm backdrop-blur-xs transition-colors hover:bg-[#c83232]"
+                      >
+                        <MdClose className="size-4.5" />
+                      </button>
+                    )}
+
+                    {galleryImages[activeSlotIndex] &&
+                      pendingFilesByUrl[galleryImages[activeSlotIndex]] && (
+                        <span className="absolute bottom-3.5 left-3.5 z-10 inline-flex items-center rounded-[2px] bg-[#f59e0b] px-2 py-0.5 font-mono text-[10px] font-semibold text-white shadow-xs">
+                          Pending upload
+                        </span>
+                      )}
 
                     {/* Left Square Arrow (Primary #0656BE fill — identical to PDP) */}
                     <button
@@ -1152,34 +1331,63 @@ export function AdminNewProductView({
                   <div className="mt-3 grid grid-cols-4 gap-3">
                     {([0, 1, 2, 3] as const).map((slotIdx) => {
                       const isSelected = slotIdx === activeSlotIndex;
+                      const slotUrl = galleryImages[slotIdx];
+                      const isPending = Boolean(slotUrl && pendingFilesByUrl[slotUrl]);
                       return (
-                        <button
-                          key={slotIdx}
-                          type="button"
-                          onClick={() => setActiveSlotIndex(slotIdx)}
-                          aria-label={`Select photo slot ${slotIdx + 1}`}
-                          aria-pressed={isSelected}
-                          className={`relative aspect-[4/4.45] cursor-pointer overflow-hidden bg-[#eeeeef] transition-opacity duration-150 ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none ${
-                            isSelected
-                              ? "ring-[1.5px] ring-[#181d25]"
-                              : "opacity-78 [@media(hover:hover)_and_(pointer:fine)]:hover:opacity-100"
-                          }`}
-                        >
-                          <Image
-                            src={galleryImages[slotIdx]}
-                            alt={`Slot ${slotIdx + 1}`}
-                            width={220}
-                            height={245}
-                            unoptimized={
-                              galleryImages[slotIdx].startsWith("blob:") ||
-                              galleryImages[slotIdx].startsWith("/api/media/")
-                            }
-                            className="h-full w-full object-cover object-center"
-                          />
-                          <span className="absolute right-1 bottom-1 rounded-[2px] bg-[#141820]/70 px-1 py-0.5 font-mono text-[9.5px] leading-none font-semibold text-white">
-                            {slotIdx === 0 ? "MAIN" : `#${slotIdx + 1}`}
-                          </span>
-                        </button>
+                        <div key={slotIdx} className="group relative aspect-[4/4.45]">
+                          <button
+                            type="button"
+                            onClick={() => setActiveSlotIndex(slotIdx)}
+                            aria-label={`Select photo slot ${slotIdx + 1}`}
+                            aria-pressed={isSelected}
+                            className={`relative h-full w-full cursor-pointer overflow-hidden bg-[#eeeeef] transition-opacity duration-150 ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none ${
+                              isSelected
+                                ? "ring-[1.5px] ring-[#181d25]"
+                                : "opacity-78 [@media(hover:hover)_and_(pointer:fine)]:hover:opacity-100"
+                            }`}
+                          >
+                            {slotUrl ? (
+                              <Image
+                                src={slotUrl}
+                                alt={`Slot ${slotIdx + 1}`}
+                                width={220}
+                                height={245}
+                                unoptimized={
+                                  slotUrl.startsWith("blob:") ||
+                                  slotUrl.startsWith("/api/media/")
+                                }
+                                className="h-full w-full object-cover object-center"
+                              />
+                            ) : (
+                              <span className="flex h-full w-full items-center justify-center border border-dashed border-[#cbd5e1] text-[10px] font-medium text-[#8c95a4]">
+                                Empty
+                              </span>
+                            )}
+                            {isPending && (
+                              <span className="absolute top-1 left-1 rounded-[2px] bg-[#f59e0b] px-1 py-0.5 font-mono text-[8.5px] leading-none font-bold text-white">
+                                NEW
+                              </span>
+                            )}
+                            <span className="absolute right-1 bottom-1 rounded-[2px] bg-[#141820]/70 px-1 py-0.5 font-mono text-[9.5px] leading-none font-semibold text-white">
+                              {slotIdx === 0 ? "MAIN" : `#${slotIdx + 1}`}
+                            </span>
+                          </button>
+
+                          {slotUrl && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveImageSlot(slotIdx);
+                              }}
+                              aria-label={`Remove photo slot ${slotIdx + 1}`}
+                              title="Remove image"
+                              className="absolute -top-1.5 -right-1.5 z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-full bg-[#141820] text-white opacity-100 shadow-sm transition-colors hover:bg-[#c83232] sm:opacity-0 sm:group-hover:opacity-100"
+                            >
+                              <MdClose className="size-3" />
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
