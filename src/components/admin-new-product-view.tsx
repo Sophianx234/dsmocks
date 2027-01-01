@@ -216,6 +216,31 @@ export function AdminNewProductView({
   const [category, setCategory] = useState<ProductCategory>(
     () => seedRow?.category ?? "Men's Smocks",
   );
+  const [availableCategories, setAvailableCategories] = useState<string[]>([
+    ...PRODUCT_CATEGORIES,
+  ]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/categories", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { categories?: string[] } | null) => {
+        if (
+          !cancelled &&
+          payload?.categories &&
+          Array.isArray(payload.categories) &&
+          payload.categories.length > 0
+        ) {
+          setAvailableCategories(payload.categories);
+        }
+      })
+      .catch(() => {
+        // Keep default fallback categories
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [badge, setBadge] = useState<CatalogBadgeOption>(
     () => seedPdp?.badge ?? (isEditMode ? "None" : "Hot"),
   );
@@ -1519,7 +1544,7 @@ export function AdminNewProductView({
                           }
                           className="h-9.5 w-full cursor-pointer appearance-none rounded-[3px] border border-[#dfe4ed] bg-surface pr-8 pl-3 text-[13px] font-medium text-[#181d25] focus:border-primary focus:outline-none"
                         >
-                          {PRODUCT_CATEGORIES.map((cat) => (
+                          {availableCategories.map((cat) => (
                             <option key={cat} value={cat}>
                               {cat}
                             </option>
@@ -2387,7 +2412,7 @@ export function AdminNewProductView({
                           onChange={(e) => setFreeShipping(e.target.checked)}
                           className="size-4 accent-primary"
                         />
-                        <span>Free Shipping Included</span>
+                        <span>Free Delivery Included</span>
                       </label>
 
                       <div className="flex items-center gap-2">

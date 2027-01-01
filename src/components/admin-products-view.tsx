@@ -40,10 +40,12 @@ import {
   MdMoreHoriz,
   MdNorthEast,
   MdOpenInNew,
+  MdOutlineCategory,
   MdSearch,
   MdSouthEast,
   MdUnfoldMore,
 } from "react-icons/md";
+import { AdminCategoriesDrawer } from "@/components/admin-categories-drawer";
 import { AdminShell } from "@/components/admin-shell";
 import {
   getCustomAdminProductsServerSnapshot,
@@ -155,6 +157,7 @@ export function AdminProductsView() {
     | null
   >(null);
   const [isProductConfirmBusy, setIsProductConfirmBusy] = useState(false);
+  const [isCategoriesDrawerOpen, setIsCategoriesDrawerOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -956,6 +959,16 @@ export function AdminProductsView() {
                 )}
               </div>
 
+              {/* Manage Categories Drawer Trigger */}
+              <button
+                type="button"
+                onClick={() => setIsCategoriesDrawerOpen(true)}
+                className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[3px] border border-[#dfe4ed] bg-surface px-3.5 text-[12.5px] font-semibold text-[#141820] transition-colors hover:border-primary hover:text-primary"
+              >
+                <MdOutlineCategory className="size-4 text-[#5c6574]" />
+                <span>Categories</span>
+              </button>
+
               {/* Primary CTA: Add New Product + -> navigates to /admin/products/new */}
               <Link
                 href="/admin/products/new"
@@ -1680,6 +1693,11 @@ export function AdminProductsView() {
           </div>
         </div>
       )}
+
+      <AdminCategoriesDrawer
+        open={isCategoriesDrawerOpen}
+        onClose={() => setIsCategoriesDrawerOpen(false)}
+      />
     </AdminShell>
   );
 }
