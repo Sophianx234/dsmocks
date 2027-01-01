@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
+import { requireAdminSession } from "@/lib/admin-auth";
 import { listRecordedPaymentsFromServer } from "@/lib/server-order-ledger";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await requireAdminSession(request);
+  if (!auth.ok) return auth.response;
+
   const { source, payments } = await listRecordedPaymentsFromServer();
 
   return NextResponse.json({

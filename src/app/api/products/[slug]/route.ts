@@ -4,6 +4,7 @@ import type { CreatePdpProductPayload } from "@/app/api/products/route";
 import { CATALOG_PRODUCTS } from "@/data/products";
 import { getD1Drizzle } from "@/db";
 import { productsTable } from "@/db/schema";
+import { requireAdminSession } from "@/lib/admin-auth";
 import {
   deleteProductOnServer,
   getProductBySlugOrIdFromServer,
@@ -36,6 +37,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
+  const auth = await requireAdminSession(request);
+  if (!auth.ok) return auth.response;
+
   const { slug } = await params;
   const decoded = decodeURIComponent(slug).trim();
 
@@ -76,9 +80,12 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
+  const auth = await requireAdminSession(request);
+  if (!auth.ok) return auth.response;
+
   const { slug } = await params;
   const decoded = decodeURIComponent(slug).trim();
   const result = await deleteProductOnServer(decoded);
@@ -94,6 +101,9 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
+  const auth = await requireAdminSession(request);
+  if (!auth.ok) return auth.response;
+
   const { slug: targetParam } = await params;
   const decodedTarget = decodeURIComponent(targetParam).trim();
   const db = await getD1Drizzle();

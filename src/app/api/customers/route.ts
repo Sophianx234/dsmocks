@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import { requireAdminSession } from "@/lib/admin-auth";
 import {
   deleteCustomerOnServer,
   listRecordedCustomersFromServer,
 } from "@/lib/server-order-ledger";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await requireAdminSession(request);
+  if (!auth.ok) return auth.response;
+
   const { source, customers } = await listRecordedCustomersFromServer();
 
   return NextResponse.json({
@@ -15,6 +19,9 @@ export async function GET() {
 }
 
 export async function DELETE(request: Request) {
+  const auth = await requireAdminSession(request);
+  if (!auth.ok) return auth.response;
+
   const url = new URL(request.url);
   let id = url.searchParams.get("id")?.trim() || "";
 

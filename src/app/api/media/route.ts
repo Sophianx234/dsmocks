@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCloudflareEnv, getD1Drizzle } from "@/db";
 import { mediaAssetsTable } from "@/db/schema";
+import { requireAdminSession } from "@/lib/admin-auth";
 
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/jpeg",
@@ -12,7 +13,10 @@ const ALLOWED_IMAGE_TYPES = new Set([
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await requireAdminSession(request);
+  if (!auth.ok) return auth.response;
+
   const cfEnv = await getCloudflareEnv();
   if (!cfEnv?.MEDIA_BUCKET) {
     return NextResponse.json(
@@ -44,6 +48,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdminSession(request);
+  if (!auth.ok) return auth.response;
+
   const cfEnv = await getCloudflareEnv();
   if (!cfEnv?.MEDIA_BUCKET) {
     return NextResponse.json(
