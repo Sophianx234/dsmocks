@@ -147,6 +147,33 @@ export function Navbar() {
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountCloseTimerRef = useRef<number | null>(null);
+
+  const openAccountMenu = () => {
+    if (accountCloseTimerRef.current !== null) {
+      window.clearTimeout(accountCloseTimerRef.current);
+      accountCloseTimerRef.current = null;
+    }
+    setIsAccountMenuOpen(true);
+  };
+
+  const scheduleCloseAccountMenu = () => {
+    if (accountCloseTimerRef.current !== null) {
+      window.clearTimeout(accountCloseTimerRef.current);
+    }
+    accountCloseTimerRef.current = window.setTimeout(() => {
+      setIsAccountMenuOpen(false);
+      accountCloseTimerRef.current = null;
+    }, 140);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (accountCloseTimerRef.current !== null) {
+        window.clearTimeout(accountCloseTimerRef.current);
+      }
+    };
+  }, []);
 
   const cartItems = useSyncExternalStore(
     subscribeCartStore,
@@ -324,12 +351,25 @@ export function Navbar() {
           {/* Right: Account & Bag */}
           <div className="flex items-center gap-5 sm:gap-7 lg:gap-8">
             {currentUser ? (
-              <div ref={accountMenuRef} className="relative">
+              <div
+                ref={accountMenuRef}
+                onMouseEnter={openAccountMenu}
+                onMouseLeave={scheduleCloseAccountMenu}
+                className="relative"
+              >
                 <button
                   type="button"
                   aria-haspopup="menu"
                   aria-expanded={isAccountMenuOpen}
-                  onClick={() => setIsAccountMenuOpen((prev) => !prev)}
+                  onClick={() =>
+                    setIsAccountMenuOpen((prev) => {
+                      if (accountCloseTimerRef.current !== null) {
+                        window.clearTimeout(accountCloseTimerRef.current);
+                        accountCloseTimerRef.current = null;
+                      }
+                      return !prev;
+                    })
+                  }
                   className="group inline-flex cursor-pointer items-center gap-2 rounded-full py-1 pr-1.5 pl-1 text-[13.5px] font-semibold text-foreground transition-colors hover:bg-surface hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
                 >
                   <span
@@ -349,10 +389,11 @@ export function Navbar() {
                 </button>
 
                 {isAccountMenuOpen && (
+                  <div className="absolute top-full right-0 z-50 pt-2">
                   <div
                     role="menu"
                     aria-label="User account menu"
-                    className="absolute top-full right-0 z-50 mt-2 w-64 origin-top-right rounded-[4px] border border-[#e3e7ef] bg-surface p-2 shadow-[0_16px_36px_-10px_rgba(15,23,42,0.18)]"
+                    className="w-64 origin-top-right rounded-[4px] border border-[#e3e7ef] bg-surface p-2 shadow-[0_16px_36px_-10px_rgba(15,23,42,0.18)]"
                   >
                     <div className="border-b border-[#eff2f6] px-2.5 pt-2 pb-3">
                       <div className="flex items-center justify-between gap-2">
@@ -463,6 +504,7 @@ export function Navbar() {
                         <span>{isSigningOut ? t.nav.signingOut : t.nav.signOut}</span>
                       </button>
                     </div>
+                  </div>
                   </div>
                 )}
               </div>
